@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mind Gym</title>
+<style>
+  html,body{margin:0;height:100%;background:#05060a;color:#e8e8f0;font:14px/1.4 system-ui,-apple-system,sans-serif;overflow:hidden}
+  canvas{position:fixed;inset:0;width:100%;height:100%}
+  .ui{transition:opacity .4s}
+  body.idle .ui{opacity:0;pointer-events:none}
+  body.idle{cursor:none}
+  #top{position:fixed;top:12px;left:16px;right:16px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  #top b{margin-right:8px;letter-spacing:.04em}
+  #top .gap{flex:1}
+  button{background:rgba(10,12,20,.55);color:inherit;border:1px solid rgba(255,255,255,.22);border-radius:999px;padding:6px 14px;font:inherit;cursor:pointer}
+  button.on{background:#e8e8f0;color:#05060a}
+  #hint{position:fixed;top:54px;left:16px;right:16px;opacity:.75;text-shadow:0 1px 4px #000}
+  #panel{position:fixed;bottom:12px;left:16px;right:16px;display:flex;gap:18px;flex-wrap:wrap;align-items:center;background:rgba(10,12,20,.7);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:10px 14px}
+  #panel label{display:flex;gap:8px;align-items:center}
+  input[type=range]{width:140px}
+  .tag{opacity:.6}
+  .hud{position:fixed;font-weight:600;font-size:30px;text-shadow:0 2px 12px #000;pointer-events:none}
+  #hl{left:6vw;top:17vh;color:hsl(190,90%,65%)}
+  #hr{right:6vw;top:17vh;color:hsl(320,90%,68%)}
+  #hc{left:0;right:0;text-align:center;top:30vh}
+  #hb{left:0;right:0;text-align:center;bottom:20vh;font-size:22px}
+  #cal{position:fixed;inset:0;display:none;place-items:center;text-align:center;background:rgba(5,6,10,.93);z-index:5}
+  #cal.on{display:grid}
+  #calMsg{font-size:34px;font-weight:600;margin-bottom:10px}
+  #calTrack{width:min(420px,70vw);height:6px;margin:22px auto 0;border-radius:3px;background:rgba(255,255,255,.15);overflow:hidden}
+  #calBar{display:block;height:100%;width:0;background:#e8e8f0}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="hud" id="hl"></div><div class="hud" id="hr"></div><div class="hud" id="hc"></div><div class="hud" id="hb"></div>
+<div id="top" class="ui"><b>MIND GYM</b></div>
+<div id="hint" class="ui"></div>
+<div id="panel" class="ui">
+  <span class="tag" id="status">Connecting</span>
+  <label>Marker
+    <select id="marker">
+      <option value="alpha">Alpha power</option>
+      <option value="theta">Theta power</option>
+      <option value="beta">Beta power</option>
+      <option value="delta">Delta power</option>
+      <option value="gamma">Gamma power</option>
+      <option value="lzc">Complexity (LZC)</option>
+    </select>
+  </label>
+  <button id="calBtn">Calibrate</button>
+  <button id="calReset" hidden>Clear calibration</button>
+  <span id="simctl" style="display:contents"></span>
+  <span class="tag" id="read"></span>
+</div>
+<div id="cal"><div>
+  <div id="calMsg">Calibrating</div>
+  <div class="tag">Sit still and relax, eyes open, looking at the screen</div>
+  <div id="calTrack"><i id="calBar"></i></div>
+</div></div>
+<script>
+// =====================================================================
+// Live data. S is what the visuals read; T is the latest target from the
+// hub; S eases toward T. Team A = headsets 1, 3, 5...  Team B = 2, 4, 6...
+// =====================================================================
+const S = { a: .5, b: .5, sync: .5 }, T = { a: .5, b: .5, sync: .5 };
+const $ = id => document.getElementById(id);
+const statusEl = $('status'), markerEl = $('marker'), simctl = $('simctl'), readEl = $('read');
+const calEl = $('cal'), calMsg = $('calMsg'), calBar = $('calBar'), calBtn = $('calBtn'), calReset = $('calReset');
+const CAL_SECONDS = 30;
+let live = false, sock = null, simSliders = [], couplingEl = null, autoEl = null;
+const send = o => { if (sock && sock.readyState === 1) sock.send(JSON.stringify(o)); };
+const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : .5;
+calBtn.onclick = () => send({ type: 'calibrate', seconds: CAL_SECONDS });
+calReset.onclick = () => send({ type: 'calibrate_reset' });
+
+function sendSim() {
+  send({ type: 'sim', auto: autoEl.checked, alpha: simSliders.map(s => +s.value), coupling: +couplingEl.value });
+}
+function slider(label) {
+  const l = document.createElement('label'), i = document.createElement('input');
+  i.type = 'range'; i.min = 0; i.max = 1; i.step = .01;
+  i.addEventListener('input', () => { autoEl.checked = false; sendSim(); });
+  l.append(label + ' ', i); simctl.append(l);
+  return i;
+}
+function buildSim(sim) {
+  simctl.textContent = '';
+  const l = document.createElement('label');
+  autoEl = document.createElement('input'); autoEl.type = 'checkbox'; autoEl.checked = sim.auto;
+  autoEl.addEventListener('change', sendSim);
+  simSliders = sim.alpha.map((_, i) => slider(`Fake Muse ${i + 1} alpha`));
+  couplingEl = slider('Coupling');
+  l.append(autoEl, ' drift automatically'); simctl.append(l);
+}
+function onData(d) {
+  const m = markerEl.value, ps = d.players;
+  T.a = mean(ps.filter((_, i) => i % 2 === 0).map(p => p.levels[m]));
+  T.b = mean(ps.filter((_, i) => i % 2 === 1).map(p => p.levels[m]));
+  T.sync = d.sync_level;
+  statusEl.textContent = ps.length
+    ? `${ps.length} headset${ps.length === 1 ? '' : 's'} live${d.sim ? ' (simulated)' : ''}`
+    : 'Waiting for headsets';
+  readEl.textContent = `A ${T.a.toFixed(2)} · B ${T.b.toFixed(2)} · sync ${T.sync.toFixed(2)}`;
+  const cal = d.calibration, nCal = ps.filter(p => p.calibrated).length;
+  calEl.classList.toggle('on', cal.active);
+  if (cal.active) {
+    calMsg.textContent = `Calibrating · ${Math.ceil(cal.remaining)} s`;
+    calBar.style.width = 100 * (1 - cal.remaining / cal.seconds) + '%';
+  }
+  if (nCal) statusEl.textContent += ` · ${nCal} calibrated`;
+  calBtn.textContent = nCal ? 'Recalibrate' : 'Calibrate';
+  calReset.hidden = !nCal;
+  if (d.sim) {
+    if (simSliders.length !== d.sim.alpha.length) buildSim(d.sim);
+    if (d.sim.auto) { simSliders.forEach((s, i) => s.value = d.sim.alpha[i]); couplingEl.value = d.sim.coupling; }
+  }
+}
+function connect() {
+  if (location.protocol === 'file:') { statusEl.textContent = 'Demo mode (hub not running)'; return; }
+  sock = new WebSocket(`ws://${location.host}/ws`);
+  sock.onopen = () => { live = true; };
+  sock.onmessage = e => onData(JSON.parse(e.data));
+  sock.onclose = () => { live = false; statusEl.textContent = 'Hub disconnected, retrying'; setTimeout(connect, 1500); };
+}
+connect();
+function updateSignal(t) {
+  if (!live) {  // no hub: drift on our own so the page still shows something
+    T.a = .5 + .45 * Math.sin(t * .23) * Math.cos(t * .071 + 1);
+    T.b = .5 + .45 * Math.sin(t * .19 + 2) * Math.cos(t * .053);
+    T.sync = .5 + .5 * Math.sin(t * .11 + 4);
+  }
+  for (const k in S) S[k] += (T[k] - S[k]) * .08;
+}
+
+// =====================================================================
+// Rendering (WebGL2). Every visual is a shader that receives:
+//   A, B  team levels 0..1     S   synchrony 0..1     T  seconds
+//   PA    flow phase (advances faster when A is low)
+//   P1,P2 the two ring phases (synchrony)   PX ball position, F flash (tug)
+// =====================================================================
+const c = $('c');
+const gl = c.getContext('webgl2', { antialias: false, alpha: false });
+let W = 0, H = 0;
+function resize() {
+  const d = Math.min(devicePixelRatio || 1, 1.5);
+  W = Math.floor(innerWidth * d); H = Math.floor(innerHeight * d);
+  c.width = W; c.height = H;
+  if (gl) gl.viewport(0, 0, W, H);
+}
+
+const VS_FULL = `#version 300 es
+void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0.,1.);}`;
+
+const HEAD = `#version 300 es
+precision highp float;
+uniform vec2 R;uniform float T,A,B,S,PA,P1,P2,PX,F;out vec4 o;
+float hash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
+float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<5;i++){v+=a*noise(p);p=p*2.03+vec2(17.,9.);a*=.5;}return v;}
+vec3 pal(float t,vec3 d){return .5+.5*cos(6.28318*(t+d));}
+vec2 UV(){return (gl_FragCoord.xy*2.-R)/min(R.x,R.y);}
+vec3 tone(vec3 c){return 1.-exp(-c);}
+const vec3 CA=vec3(.1,.8,1.),CB=vec3(1.,.2,.8),GOLD=vec3(1.,.75,.25);
+`;
+
+const FS_AURORA = HEAD + `
+void main(){
+  vec2 uv=UV();float t=PA;
+  float turb=mix(3.6,1.1,A);
+  vec2 q=vec2(fbm(uv*1.4+vec2(0.,t*.30)),fbm(uv*1.4+vec2(5.2,-t*.25)));
+  vec2 r=vec2(fbm(uv*1.4+turb*q+vec2(1.7,9.2)+t*.15),fbm(uv*1.4+turb*q+vec2(8.3,2.8)-t*.12));
+  float f=fbm(uv*1.4+turb*r);
+  vec3 cool=pal(f*.7+r.x*.5+S*.35,vec3(.55,.30,.05));
+  vec3 warm=pal(f*.6+r.y*.4,vec3(.0,.18,.42));
+  vec3 col=mix(warm,cool,A);
+  col*=pow(f,1.6)*3.2*(.55+.9*B)+.25*q.x;
+  col+=GOLD*S*S*.35*pow(r.y,3.);
+  col*=1.-.35*dot(uv,uv)*.5;
+  o=vec4(tone(col*1.3),1.);
+}`;
+
+const FS_KALEIDO = HEAD + `
+void main(){
+  vec2 uv=UV();float r=length(uv),an=atan(uv.y,uv.x)+T*.03;
+  float seg=3.14159/6.;an=abs(mod(an,2.*seg)-seg);
+  vec2 p=r*vec2(cos(an),sin(an));
+  p=p*(1.3+1.8*B)+vec2(PA*.15,0.);
+  float w=fbm(p*3.-vec2(0.,PA*.1));
+  float f=fbm(p*2.+w*mix(2.6,.6,A));
+  float rings=sin(r*mix(7.,18.,B)-PA*1.5+f*6.);
+  vec3 col=pal(f*.9+r*.35+S*.5+T*.015,vec3(.0,.33,.67));
+  col*=smoothstep(-.3,.9,rings)*(1.25-r*.45);
+  col+=vec3(1.)*.05/(r*r*8.+.15)*(.4+A);
+  o=vec4(tone(col*1.6),1.);
+}`;
+
+const FS_SYNC = HEAD + `
+float ring(vec2 p,float ph,float r0){
+  float an=atan(p.y,p.x);
+  float rr=r0*(1.+.16*sin(5.*an+ph)+.07*sin(3.*an-ph*.7));
+  float d=abs(length(p)-rr);
+  return .012/(d+.004);
+}
+void main(){
+  vec2 uv=UV();
+  float sep=mix(.80,.10,S);
+  vec2 ca=vec2(-sep,0.),cb=vec2(sep,0.);
+  vec2 pa=uv-ca,pb=(uv-cb)*vec2(-1.,1.);
+  vec3 colA=mix(CA,GOLD,S),colB=mix(CB,GOLD,S);
+  vec3 col=vec3(0.);
+  for(int i=0;i<3;i++){float k=float(i);
+    col+=colA*ring(pa,P1-k*.5,.42-k*.07)*(1.-k*.3);
+    col+=colB*ring(pb,P2-k*.5,.42-k*.07)*(1.-k*.3);}
+  col+=colA*.22*exp(-dot(pa,pa)*5.)+colB*.22*exp(-dot(pb,pb)*5.);
+  float br=exp(-uv.y*uv.y*30.)*smoothstep(sep+.45,0.,abs(uv.x))*S*S*(.6+.4*sin(uv.x*40.-T*6.));
+  col+=GOLD*br*.8;
+  col+=vec3(.03,.04,.07)*fbm(uv*2.+T*.05);
+  o=vec4(tone(col*1.4),1.);
+}`;
+
+const FS_TUG = HEAD + `
+void main(){
+  vec2 uv=UV();float asp=R.x/min(R.x,R.y),span=asp-.35;
+  vec2 bp=vec2(PX*span,0.);float d=length(uv-bp);
+  vec3 oc=mix(CA,CB,PX*.5+.5);
+  vec3 col=oc*.06/(d+.012)+vec3(1.)*.0012/(d*d+.0006);
+  col+=oc*F*1.5*exp(-d*2.5);
+  col+=vec3(.6)*.0016/(abs(uv.y)+.0016)*step(abs(uv.x),span);
+  float sl=noise(vec2(uv.y*5.,uv.x*2.+T*1.6)),sr=noise(vec2(uv.y*5.,uv.x*2.-T*1.6));
+  float wl=exp(-(uv.x+asp)*mix(6.,1.6,A))*(.35+sl)*(.3+1.5*A);
+  float wr=exp(-(asp-uv.x)*mix(6.,1.6,B))*(.35+sr)*(.3+1.5*B);
+  col+=CA*wl+CB*wr;
+  col+=vec3(.02,.03,.05)*fbm(uv*2.+T*.04);
+  o=vec4(tone(col*1.3),1.);
+}`;
+
+const N_STARS = 150000;
+const VS_STARS = `#version 300 es
+precision highp float;
+layout(location=0) in vec4 s;
+uniform vec2 R;uniform float T,A,B,S,PA;
+out vec3 vc;out float va;
+void main(){
+  float calm=smoothstep(0.,1.,clamp(A*1.3-.15+(s.w-.5)*.35,0.,1.));
+  float rad=pow(s.x,.7)*1.7+.12;
+  float arm=floor(s.y*3.)/3.*6.2832+rad*2.4+(fract(s.y*3.)-.5)*1.1;
+  float w=PA*.35/(rad+.35);
+  vec3 po=vec3(rad*cos(arm+w),(s.z-.5)*.22/(rad*1.5+.5),rad*sin(arm+w));
+  vec3 h=vec3(sin(s.x*91.7+PA*(.5+s.z)),sin(s.y*73.1+PA*(.6+s.w)),sin(s.z*57.3+PA*(.55+s.x)));
+  vec3 pc=h*vec3(2.2,1.3,2.2)+.35*sin(h.yzx*5.+PA*1.3);
+  vec3 p=mix(pc,po,calm);
+  float ry=T*.05;p.xz=mat2(cos(ry),-sin(ry),sin(ry),cos(ry))*p.xz;
+  float tl=1.0;p.yz=mat2(cos(tl),-sin(tl),sin(tl),cos(tl))*p.yz;
+  float z=p.z+4.6;
+  vec2 xy=p.xy*2.1/z;xy.x*=R.y/R.x;
+  gl_Position=vec4(xy,0.,1.);
+  gl_PointSize=max(1.5,R.y/150./z*(1.+2.*s.w*s.w));
+  vec3 cool=.5+.5*cos(6.2832*(vec3(.42,.18,.0)+rad*.12+B*.25));
+  vec3 warm=.5+.5*cos(6.2832*(vec3(.0,.2,.4)+s.x*.1));
+  vc=mix(warm,cool,calm);
+  va=.42+.5*S*step(.97,s.z);
+}`;
+const FS_STARS = `#version 300 es
+precision highp float;in vec3 vc;in float va;out vec4 o;
+void main(){float d=length(gl_PointCoord-.5);o=vec4(vc*va*smoothstep(.5,.05,d),1.);}`;
+
+function program(vs, fs) {
+  const p = gl.createProgram();
+  for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error('shader:', gl.getShaderInfoLog(s));
+    gl.attachShader(p, s);
+  }
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) console.error('link:', gl.getProgramInfoLog(p));
+  p.loc = {};
+  return p;
+}
+
+// state the shaders need that lives on the CPU
+const U = { PA: 0, P1: 0, P2: 0, PX: 0, F: 0 };
+let bv = 0, flash = 0;
+const score = [0, 0];
+const hud = { l: $('hl'), r: $('hr'), c: $('hc'), b: $('hb') };
+
+function stepTug() {
+  if (flash > 0) { if (--flash === 0) { U.PX = 0; bv = 0; } }
+  else {
+    bv += (S.b - S.a) * .0009; bv *= .97; U.PX += bv;
+    if (Math.abs(U.PX) >= 1) { U.PX = Math.sign(U.PX); score[U.PX < 0 ? 0 : 1]++; flash = 90; }
+  }
+  U.F = flash ? Math.sin(flash * .3) ** 2 : 0;
+  hud.l.textContent = 'A  ' + score[0]; hud.r.textContent = score[1] + '  B';
+  hud.c.textContent = flash ? (U.PX < 0 ? 'A' : 'B') + ' scores' : '';
+}
+function stepSync(dt) {
+  const s = S.sync;
+  U.P1 += dt * 2;
+  U.P2 += dt * (2.9 - .9 * s) + s * 3 * Math.sin(U.P1 - U.P2) * dt;
+  hud.b.textContent = 'in sync ' + Math.round(s * 100) + '%';
+}
+
+let modes = [], mode = 0, emptyVao, starVao;
+function setup() {
+  emptyVao = gl.createVertexArray();
+  starVao = gl.createVertexArray();
+  gl.bindVertexArray(starVao);
+  const seeds = new Float32Array(N_STARS * 4);
+  for (let i = 0; i < seeds.length; i++) seeds[i] = Math.random();
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, seeds, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+  const full = fs => ({ prog: program(VS_FULL, fs) });
+  modes = [
+    { name: 'Galaxy', stars: true, prog: program(VS_STARS, FS_STARS),
+      hint: 'Team A high: 150,000 stars gather into a slow spiral galaxy. Low: they scatter into a warm swarm. Team B shifts the colour.' },
+    { name: 'Aurora', ...full(FS_AURORA),
+      hint: 'Team A high: slow, cool, silky. Low: fast, warm, turbulent. Team B sets the brightness; synchrony adds gold.' },
+    { name: 'Tug of war', ...full(FS_TUG), step: stepTug,
+      hint: 'The team holding the higher marker pulls the orb to their side.' },
+    { name: 'Synchrony', ...full(FS_SYNC), step: stepSync,
+      hint: 'Two brains as two rings. As synchrony rises they pulse together, drift closer, turn gold and a bridge forms.' },
+    { name: 'Kaleidoscope', ...full(FS_KALEIDO),
+      hint: 'Team A smooths the pattern, Team B zooms and adds rings, synchrony shifts the colour.' },
+  ];
+}
+function draw(m, t) {
+  const p = m.prog;
+  gl.useProgram(p);
+  const u = n => p.loc[n] !== undefined ? p.loc[n] : (p.loc[n] = gl.getUniformLocation(p, n));
+  gl.uniform2f(u('R'), W, H);
+  gl.uniform1f(u('T'), t % 3600);
+  gl.uniform1f(u('A'), S.a); gl.uniform1f(u('B'), S.b); gl.uniform1f(u('S'), S.sync);
+  for (const k in U) gl.uniform1f(u(k), U[k]);
+  if (m.stars) {
+    gl.clearColor(.02, .024, .04, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+    gl.bindVertexArray(starVao); gl.drawArrays(gl.POINTS, 0, N_STARS);
+  } else {
+    gl.disable(gl.BLEND);
+    gl.bindVertexArray(emptyVao); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+}
+
+// ---- UI ----
+const topBar = $('top'), hint = $('hint');
+function setMode(i) {
+  mode = i;
+  for (const k in hud) hud[k].textContent = '';
+  modes.forEach((m, j) => m.btn.classList.toggle('on', j === mode));
+  hint.textContent = modes[mode].hint;
+}
+function fullscreen() {
+  document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+}
+let idleTimer;
+function wake() {
+  document.body.classList.remove('idle');
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => { if (document.fullscreenElement) document.body.classList.add('idle'); }, 3000);
+}
+addEventListener('mousemove', wake); addEventListener('fullscreenchange', wake);
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  if (e.key === 'f') fullscreen();
+  const n = +e.key;
+  if (n >= 1 && n <= modes.length) setMode(n - 1);
+});
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, .05); last = now;
+  const t = now / 1000;
+  updateSignal(t);
+  U.PA += dt * (.3 + 1.6 * (1 - S.a));
+  const m = modes[mode];
+  if (m.step) m.step(dt);
+  if (W > 0 && H > 0) draw(m, t);
+  requestAnimationFrame(frame);
+}
+
+if (!gl) {
+  hint.textContent = 'This browser does not support WebGL2, which the visuals need. Try a current Chrome, Safari or Firefox.';
+} else {
+  setup();
+  modes.forEach((m, i) => {
+    const b = document.createElement('button'); b.textContent = m.name;
+    b.onclick = () => setMode(i);
+    topBar.appendChild(b); m.btn = b;
+  });
+  const gap = document.createElement('span'); gap.className = 'gap'; topBar.appendChild(gap);
+  const fs = document.createElement('button'); fs.textContent = 'Full screen'; fs.onclick = fullscreen;
+  topBar.appendChild(fs);
+  addEventListener('resize', resize);
+  resize(); setMode(0); requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
