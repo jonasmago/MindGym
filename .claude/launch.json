@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "mind-gym",
+      "runtimeExecutable": ".venv/bin/python",
+      "runtimeArgs": ["hub.py", "--port", "8765"],
+      "port": 8765
+    },
+    {
+      "name": "mind-gym-sim",
+      "runtimeExecutable": ".venv/bin/python",
+      "runtimeArgs": ["hub.py", "--sim", "2", "--port", "8765"],
+      "port": 8765
+    }
+  ]
+}

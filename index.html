@@ -110,6 +110,8 @@ function onData(d) {
     calBar.style.width = 100 * (1 - cal.remaining / cal.seconds) + '%';
   }
   if (nCal) statusEl.textContent += ` · ${nCal} calibrated`;
+  const dead = ps.filter(p => !p.ready).map(p => p.name);
+  if (dead.length) statusEl.textContent += ` · no clean signal: ${dead.join(', ')}`;
   calBtn.textContent = nCal ? 'Recalibrate' : 'Calibrate';
   calReset.hidden = !nCal;
   if (d.sim) {

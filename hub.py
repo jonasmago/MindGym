@@ -21,9 +21,9 @@ import pylsl
 from aiohttp import WSMsgType, web
 from scipy.signal import butter, hilbert, sosfiltfilt, welch
 
-FS = 256
-KEEP = FS * 8          # seconds of history kept per headset
-WIN = FS * 2           # window for band power / complexity
+FS = 256               # shared rate that synchrony is computed at
+KEEP_SECONDS = 8       # history kept per headset
+WIN_SECONDS = 2        # window for band power / complexity
 SYNC_SECONDS = 4       # window for synchrony
 SMOOTH = 0.05          # per-update easing of the markers
 BANDS = {"delta": (1, 4), "theta": (4, 8), "alpha": (8, 13), "beta": (13, 30), "gamma": (30, 45)}
@@ -34,6 +34,16 @@ RANGES = {"delta": (0.1, 0.6), "theta": (0.1, 0.5), "alpha": (0.1, 0.8), "beta":
 PLV_RANGE = (0.3, 0.95)
 ALPHA_SOS = butter(4, [8, 13], "bandpass", fs=FS, output="sos")
 HERE = Path(__file__).parent
+
+# Which channels the markers are computed from, by the headset's channel count.
+# Any other channel count uses every channel.
+#   4  Muse (TP9, AF7, AF8, TP10): the two behind-the-ear channels, which are far
+#      less affected by blinks and frowning.
+#   32 Enobio 32, standard array, in NIC2's channel order: the ten posterior
+#      sites (P7 P4 Pz P3 P8 O1 O2 Oz PO4 PO3), where alpha is strongest.
+LAYOUTS = {4: [0, 3], 32: [0, 1, 3, 4, 5, 6, 7, 19, 20, 31]}
+RAIL = 350000.0        # microvolts; beyond this the amplifier is saturated (electrode off)
+MAX_STEP = 150.0       # microvolts; typical sample-to-sample jump above this is noise, not EEG
 
 
 def level(value, lo, hi):
@@ -58,14 +68,33 @@ class Headset:
         self.key = info.source_id() or info.uid()
         self.inlet = pylsl.StreamInlet(info, max_buflen=10, processing_flags=pylsl.proc_ALL)
         nch = info.channel_count()
-        # Muse layout: TP9, AF7, AF8, TP10. The two behind-the-ear channels are far
-        # less affected by blinks and frowning, so markers use those.
-        self.cols = [0, 3] if nch >= 4 else list(range(nch))
-        self.x = np.zeros(0)
+        self.fs = info.nominal_srate() or float(FS)
+        self.cols = LAYOUTS.get(nch, list(range(nch)))
+        self.buf = np.zeros((0, len(self.cols)))
         self.ts = np.zeros(0)
+        self.good = 0  # how many of the chosen channels currently carry a usable signal
         self.last_seen = time.time()
         self.smooth = None
         self.cal = None  # after calibration: {marker: (baseline mean, baseline sd)}
+
+    def n(self, seconds):
+        return int(round(seconds * self.fs))
+
+    def signal(self, seconds):
+        """The last `seconds` as one trace: the average of the chosen channels that
+        look usable (not saturated, not flat, not wildly noisy). Returns None when
+        there is too little data or no usable channel."""
+        n = self.n(seconds)
+        if len(self.buf) < n:
+            return None
+        w = self.buf[-n:]
+        step = np.abs(np.diff(w, axis=0)).mean(axis=0)
+        ok = (np.abs(w).max(axis=0) < RAIL) & (step > 0) & (step < MAX_STEP)
+        self.good = int(ok.sum())
+        if not self.good:
+            return None
+        w = w[:, ok]
+        return (w - w.mean(axis=0)).mean(axis=1)
 
     def levels(self, raw):
         """Raw marker values -> 0..1. Calibrated: the person's own baseline sits at
@@ -81,21 +110,23 @@ class Headset:
         return out
 
     def pull(self):
-        chunk, ts = self.inlet.pull_chunk(timeout=0.0, max_samples=FS * 4)
+        chunk, ts = self.inlet.pull_chunk(timeout=0.0, max_samples=self.n(4))
         if ts:
-            data = np.asarray(chunk)[:, self.cols].mean(axis=1)
-            self.x = np.concatenate([self.x, data])[-KEEP:]
-            self.ts = np.concatenate([self.ts, ts])[-KEEP:]
+            keep = self.n(KEEP_SECONDS)
+            self.buf = np.concatenate([self.buf, np.asarray(chunk)[:, self.cols]])[-keep:]
+            self.ts = np.concatenate([self.ts, ts])[-keep:]
             self.last_seen = time.time()
 
     def markers(self):
-        if len(self.x) < WIN:
+        x = self.signal(WIN_SECONDS)
+        if x is None:
+            self.smooth = None
             return None
-        x = self.x[-WIN:]
-        f, p = welch(x, FS, nperseg=FS)
+        f, p = welch(x, self.fs, nperseg=self.n(1))
         total = p[(f >= 1) & (f <= 45)].sum() or 1.0
         raw = {name: float(p[(f >= lo) & (f < hi)].sum() / total) for name, (lo, hi) in BANDS.items()}
-        raw["lzc"] = lz_complexity("".join("1" if v else "0" for v in x > np.median(x)))
+        xc = x[::max(1, round(self.fs / FS))]  # complexity at a comparable rate for every device
+        raw["lzc"] = lz_complexity("".join("1" if v else "0" for v in xc > np.median(xc)))
         # A 2 s estimate is jumpy; ease it (time constant about 2 s at 10 updates/s).
         if self.smooth is None:
             self.smooth = raw
@@ -113,7 +144,8 @@ class Headset:
 def synchrony(headsets):
     """Alpha-band phase locking (PLV) and envelope correlation for every pair,
     computed on a shared time grid built from the LSL timestamps."""
-    ready = [h for h in headsets if len(h.x) >= FS * (SYNC_SECONDS + 1)]
+    sig = {h.key: h.signal(SYNC_SECONDS + 1) for h in headsets}
+    ready = [h for h in headsets if sig[h.key] is not None]
     if len(ready) < 2:
         return []
     t_end = min(h.ts[-1] for h in ready)
@@ -121,7 +153,8 @@ def synchrony(headsets):
     trim = FS // 2
     analytic = {}
     for h in ready:
-        xi = np.interp(grid, h.ts, h.x)
+        x = sig[h.key]
+        xi = np.interp(grid, h.ts[-len(x):], x)
         analytic[h.key] = hilbert(sosfiltfilt(ALPHA_SOS, xi))[trim:-trim]
     pairs = []
     for i, a in enumerate(ready):
@@ -198,6 +231,7 @@ class Hub:
                 "name": h.name,
                 "ready": raw is not None,
                 "calibrated": h.cal is not None,
+                "good": h.good, "channels": len(h.cols), "fs": h.fs,
                 "raw": raw or {},
                 "levels": h.levels(raw),
             })

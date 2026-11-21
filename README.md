@@ -25,14 +25,22 @@ Other devices on the same WiFi can open the address the hub prints.
 
 ## Using real headsets
 
-Start any tool that publishes the Muse as an LSL stream of type `EEG`
-(for example muse-lsl or BlueMuse), then run `python hub.py` without `--sim`.
-The hub picks up every such stream automatically. Odd-numbered headsets form
-team A, even-numbered team B.
+Run `python hub.py` without `--sim`. The hub picks up every LSL stream of type
+`EEG` on the network, at whatever sampling rate it has. Odd-numbered headsets
+form team A, even-numbered team B.
+
+- **Muse**: start a tool that publishes it over LSL (for example muse-lsl or
+  BlueMuse). The hub uses the two behind-the-ear channels.
+- **Neuroelectrics Enobio 32**: in NIC2, connect the device, load the `MindGym`
+  protocol (LSL Server on, outlet name `Enobio32`). The hub uses the ten
+  posterior channels of the standard 32 array and skips any that are saturated
+  or too noisy.
+
+Channel choices per device live in `LAYOUTS` at the top of `hub.py`.
 
 ## Known gaps
 
 - Calibration (the Calibrate button, 30 s) is per headset and is lost when the
   hub restarts or a headset reconnects. Uncalibrated headsets use fixed ranges.
 - The complexity marker barely responds to the simulator and needs tuning on real data.
-- Not yet tested with a real Muse.
+- Not yet tested with a real Muse, or with the Enobio cap on a head.
