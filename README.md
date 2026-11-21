@@ -17,11 +17,25 @@ Other devices on the same WiFi can open the address the hub prints.
 
 ## Pieces
 
-- `muse_sim.py`  fake Muse headsets (4 channels, 256 Hz, over LSL) with knobs
-  for alpha strength per player and coupling between players.
-- `hub.py`  finds every LSL EEG stream, computes band powers, complexity (LZC)
-  and pairwise alpha synchrony on a shared clock, and serves the page.
-- `index.html`  the visuals (WebGL): galaxy, aurora, tug of war, synchrony, kaleidoscope. Keys 1-5 switch visual, F toggles full screen.
+- `hub.py`  finds every LSL EEG stream, computes band powers, complexity (LZC),
+  synchrony between headsets and between the electrodes of one headset, and
+  serves the page.
+- `layouts.py`  electrode names, 3D positions and marker channels per device.
+- `muse_sim.py`  fake headsets for working without hardware: Muses
+  (`--sim N`) and a 32-channel Enobio (`--sim-enobio`).
+- `index.html`  the visuals (WebGL): galaxy, aurora, tug of war, synchrony,
+  brain, network, signal check, kaleidoscope. Number keys switch visual, F toggles full
+  screen, M toggles the metric bars.
+
+The **Brain** visual draws a fibre-tract brain with the electrodes on it. Bright
+bonds are synchrony between electrode pairs in the chosen band (the 45 strongest),
+and electrodes glow with band strength. **Network** shows the same thing from
+above: a grey brain, one node per electrode, lines between synchronised pairs.
+The brain shapes and background fibres are drawn for looks, not taken from a scan.
+
+**Simulate** (bottom panel) works without any headset: Random drifts by itself,
+Cursor lets the pointer drive the two levels. While it is on, the hub runs a fake
+32-channel headset so Brain and Network have data.
 
 ## Using real headsets
 

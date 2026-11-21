@@ -4,13 +4,34 @@
     {
       "name": "mind-gym",
       "runtimeExecutable": ".venv/bin/python",
-      "runtimeArgs": ["hub.py", "--port", "8765"],
+      "runtimeArgs": [
+        "hub.py",
+        "--port",
+        "8765"
+      ],
       "port": 8765
     },
     {
       "name": "mind-gym-sim",
       "runtimeExecutable": ".venv/bin/python",
-      "runtimeArgs": ["hub.py", "--sim", "2", "--port", "8765"],
+      "runtimeArgs": [
+        "hub.py",
+        "--sim",
+        "2",
+        "--port",
+        "8765"
+      ],
+      "port": 8765
+    },
+    {
+      "name": "mind-gym-sim-enobio",
+      "runtimeExecutable": ".venv/bin/python",
+      "runtimeArgs": [
+        "hub.py",
+        "--sim-enobio",
+        "--port",
+        "8765"
+      ],
       "port": 8765
     }
   ]

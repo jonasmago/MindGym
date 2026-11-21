@@ -112,6 +112,63 @@ class MuseSim:
         self._stop.set()
 
 
+class EnobioSim:
+    """A fake Enobio 32: 32 channels at 500 Hz in NIC2's channel order. A few
+    rhythm sources sit at different places on the head and wax and wane, so
+    groups of electrodes synchronise and separate over time."""
+
+    FS = 500
+    CHUNK = 25
+
+    def __init__(self, seed=None):
+        from layouts import LAYOUTS, position
+        lay = LAYOUTS[32]
+        rng = np.random.default_rng(seed)
+        self._rng = rng
+        pos = np.array(lay.positions)
+        # (centre electrode, frequency in Hz, spatial spread)
+        spec = [("Oz", 10, 0.75), ("Fz", 6, 0.6), ("C3", 11, 0.45), ("C4", 20, 0.45), ("P4", 10, 0.5), ("F7", 9, 0.4)]
+        self._src = []
+        for name, freq, spread in spec:
+            d = np.linalg.norm(pos - np.array(position(name)), axis=1)
+            w = 2 * math.pi * freq / self.FS
+            gen = _Filtered([1.0, -2 * 0.985 * math.cos(w), 0.985 ** 2], rng)
+            self._src.append((np.exp(-(d / spread) ** 2), gen))
+        self._bg = [_Filtered([1.0, -0.95], rng) for _ in lay.names]
+        self.drive = None
+        self._stop = threading.Event()
+        info = StreamInfo("Enobio-SIM", "EEG", 32, self.FS, "float32", "enobio-sim")
+        self.outlet = StreamOutlet(info, self.CHUNK)
+
+    def run(self):
+        start = time.perf_counter()
+        sent = 0
+        n = self.CHUNK
+        while not self._stop.is_set():
+            t = time.perf_counter() - start
+            due = int(t * self.FS)
+            if due - sent > self.FS:
+                sent = due - n
+            while due - sent >= n:
+                out = np.stack([4.0 * g.step(n) for g in self._bg], axis=1) + self._rng.standard_normal((n, 32))
+                for k, (weights, gen) in enumerate(self._src):
+                    strength = 14.0 * (0.5 + 0.5 * math.sin(t * (0.13 + 0.05 * k) + 1.7 * k)) ** 2
+                    if self.drive:  # steered from the page: first value drives the back-of-head alpha
+                        # source, second the frontal theta source; the rest stay quiet
+                        strength = 16.0 * self.drive[k] ** 2 if k < 2 else 1.5
+                    out += strength * np.outer(gen.step(n), weights)
+                self.outlet.push_chunk(out.astype(np.float32).tolist())
+                sent += n
+            time.sleep(0.01)
+
+    def start(self):
+        threading.Thread(target=self.run, daemon=True).start()
+        return self
+
+    def stop(self):
+        self._stop.set()
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="Publish fake Muse EEG streams over LSL")
     ap.add_argument("--players", type=int, default=2)

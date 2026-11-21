@@ -6,20 +6,38 @@
 <title>Mind Gym</title>
 <style>
   html,body{margin:0;height:100%;background:#05060a;color:#e8e8f0;font:14px/1.4 system-ui,-apple-system,sans-serif;overflow:hidden}
-  canvas{position:fixed;inset:0;width:100%;height:100%}
+  canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
   .ui{transition:opacity .4s}
-  body.idle .ui{opacity:0;pointer-events:none}
+  .ui.away{opacity:0;pointer-events:none}
   body.idle{cursor:none}
   #top{position:fixed;top:12px;left:16px;right:16px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   #top b{margin-right:8px;letter-spacing:.04em}
   #top .gap{flex:1}
   button{background:rgba(10,12,20,.55);color:inherit;border:1px solid rgba(255,255,255,.22);border-radius:999px;padding:6px 14px;font:inherit;cursor:pointer}
   button.on{background:#e8e8f0;color:#05060a}
-  #hint{position:fixed;top:54px;left:16px;right:16px;opacity:.75;text-shadow:0 1px 4px #000}
+  #hint{position:fixed;top:56px;left:16px;max-width:min(720px,calc(100vw - 32px));opacity:0;pointer-events:none;background:rgba(10,12,20,.88);border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:8px 12px;z-index:4;transition:opacity .2s}
+  #hint.show{opacity:1}
+  .menu{position:fixed;display:flex;flex-direction:column;gap:4px;padding:6px;background:rgba(10,12,20,.94);border:1px solid rgba(255,255,255,.16);border-radius:16px;z-index:6}
+  .menu button{text-align:left;border-color:transparent;background:none}
+  .menu button:hover{background:rgba(255,255,255,.1)}
+  .menu button.on{background:#e8e8f0;color:#05060a}
+  #panel .lbl{opacity:.6}
   #panel{position:fixed;bottom:12px;left:16px;right:16px;display:flex;gap:18px;flex-wrap:wrap;align-items:center;background:rgba(10,12,20,.7);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:10px 14px}
   #panel label{display:flex;gap:8px;align-items:center}
+  #panel [hidden]{display:none}
   input[type=range]{width:140px}
   .tag{opacity:.6}
+  #bars{position:fixed;top:92px;right:16px;width:250px;max-height:calc(100vh - 220px);overflow:auto;display:none;background:rgba(10,12,20,.78);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:10px 14px;z-index:3;font-size:12px}
+  #bars.on{display:block}
+  #bars h4{margin:8px 0 6px;font-size:12px;font-weight:600}
+  #bars h4:first-child{margin-top:0}
+  #bars .row{display:grid;grid-template-columns:52px 1fr 44px;gap:8px;align-items:center;margin:4px 0}
+  #bars .track{position:relative;height:10px;border-radius:5px;background:rgba(255,255,255,.12);overflow:hidden}
+  #bars .fill{position:absolute;left:0;top:0;bottom:0;border-radius:5px;background:#7fd4ff}
+  #bars .mid{position:absolute;left:50%;top:0;bottom:0;width:1px;background:rgba(255,255,255,.5)}
+  #bars .num{text-align:right;opacity:.7;font-variant-numeric:tabular-nums}
+  #bars .sel .fill{background:#ffd27a}
+  #bars .note{opacity:.55;margin-top:8px;line-height:1.35}
   .hud{position:fixed;font-weight:600;font-size:30px;text-shadow:0 2px 12px #000;pointer-events:none}
   #hl{left:6vw;top:17vh;color:hsl(190,90%,65%)}
   #hr{right:6vw;top:17vh;color:hsl(320,90%,68%)}
@@ -34,12 +52,13 @@
 </head>
 <body>
 <canvas id="c"></canvas>
+<canvas id="o" style="display:none"></canvas>
 <div class="hud" id="hl"></div><div class="hud" id="hr"></div><div class="hud" id="hc"></div><div class="hud" id="hb"></div>
 <div id="top" class="ui"><b>MIND GYM</b></div>
 <div id="hint" class="ui"></div>
 <div id="panel" class="ui">
   <span class="tag" id="status">Connecting</span>
-  <label>Marker
+  <label><span class="lbl">Marker</span>
     <select id="marker">
       <option value="alpha">Alpha power</option>
       <option value="theta">Theta power</option>
@@ -49,11 +68,32 @@
       <option value="lzc">Complexity (LZC)</option>
     </select>
   </label>
+  <label id="m2wrap" hidden><span class="lbl">Second marker</span>
+    <select id="marker2">
+      <option value="beta">Beta power</option>
+      <option value="theta">Theta power</option>
+      <option value="alpha">Alpha power</option>
+      <option value="delta">Delta power</option>
+      <option value="gamma">Gamma power</option>
+      <option value="lzc">Complexity (LZC)</option>
+    </select>
+  </label>
+  <label id="measureWrap" hidden><span class="lbl">Bonds</span>
+    <select id="measure">
+      <option value="plv">Phase locking</option>
+      <option value="lag">Lagged locking only</option>
+    </select>
+  </label>
   <button id="calBtn">Calibrate</button>
   <button id="calReset" hidden>Clear calibration</button>
+  <button id="testBtn" hidden>Run 45 s test</button>
+  <button id="simBtn">Simulate: Off ▾</button>
+  <input type="checkbox" id="barsOn" hidden>
+  <button id="barsBtn">Metric bars</button>
   <span id="simctl" style="display:contents"></span>
   <span class="tag" id="read"></span>
 </div>
+<div id="bars"></div>
 <div id="cal"><div>
   <div id="calMsg">Calibrating</div>
   <div class="tag">Sit still and relax, eyes open, looking at the screen</div>
@@ -75,6 +115,51 @@ const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : .5;
 calBtn.onclick = () => send({ type: 'calibrate', seconds: CAL_SECONDS });
 calReset.onclick = () => send({ type: 'calibrate_reset' });
 
+// ---- Metric bars: every marker's 0..1 level per headset, for understanding the visuals ----
+const barsEl = $('bars'), barsOn = $('barsOn');
+const METRICS = [['delta', 'Delta'], ['theta', 'Theta'], ['alpha', 'Alpha'], ['beta', 'Beta'], ['gamma', 'Gamma'], ['lzc', 'LZC']];
+try { barsOn.checked = localStorage.getItem('bars') === '1'; } catch (e) {}
+function toggleBars() {
+  barsEl.classList.toggle('on', barsOn.checked);
+  $('barsBtn').classList.toggle('on', barsOn.checked);
+  try { localStorage.setItem('bars', barsOn.checked ? '1' : '0'); } catch (e) {}
+}
+barsOn.addEventListener('change', toggleBars); toggleBars();
+function drawBars(ps) {
+  if (!barsOn.checked) return;
+  const sig = ps.map(p => p.name).join('|');
+  if (barsEl.dataset.sig !== sig) {  // rebuild only when the set of headsets changes
+    barsEl.dataset.sig = sig; barsEl.textContent = '';
+    ps.forEach((p, i) => {
+      const h = document.createElement('h4'); h.id = 'bh' + i; barsEl.append(h);
+      for (const [k, label] of METRICS) {
+        const row = document.createElement('div'); row.className = 'row'; row.id = `br${i}-${k}`;
+        row.innerHTML = `<span>${label}</span><span class="track"><span class="fill"></span><span class="mid"></span></span><span class="num"></span>`;
+        barsEl.append(row);
+      }
+    });
+    const note = document.createElement('div'); note.className = 'note';
+    note.textContent = 'Bar = level from 0 to 1 that drives the visuals. Centre line = your resting level once calibrated. Number = raw value: share of 1–45 Hz power for the bands, complexity for LZC. Gold = selected marker.';
+    barsEl.append(note);
+  }
+  ps.forEach((p, i) => {
+    $('bh' + i).textContent = `${p.name} · ${p.ready ? `${p.good}/${p.channels} channels clean` : 'no clean signal'}${p.calibrated ? ' · calibrated' : ''}`;
+    for (const [k] of METRICS) {
+      const row = $(`br${i}-${k}`);
+      row.querySelector('.fill').style.width = (p.levels[k] * 100) + '%';
+      row.querySelector('.num').textContent = p.raw[k] == null ? '' : k === 'lzc' ? p.raw[k].toFixed(2) : Math.round(p.raw[k] * 100) + '%';
+      row.classList.toggle('sel', k === markerEl.value || (single && k === $('marker2').value));
+    }
+  });
+}
+
+let single = false;
+function setSingle(v) {
+  if (v === single) return;
+  single = v;
+  updateControls();
+  if (modes.length) setMode(v && modes[mode].pair ? 0 : mode);
+}
 function sendSim() {
   send({ type: 'sim', auto: autoEl.checked, alpha: simSliders.map(s => +s.value), coupling: +couplingEl.value });
 }
@@ -96,13 +181,27 @@ function buildSim(sim) {
 }
 function onData(d) {
   const m = markerEl.value, ps = d.players;
-  T.a = mean(ps.filter((_, i) => i % 2 === 0).map(p => p.levels[m]));
-  T.b = mean(ps.filter((_, i) => i % 2 === 1).map(p => p.levels[m]));
-  T.sync = d.sync_level;
+  setSingle(ps.length === 1 && simMode === 'off');
+  if (simMode !== 'off') {
+    // Simulating: the levels come from the page itself, not from the headsets.
+  } else if (single) {
+    T.a = ps[0].levels[m];
+    // One headset: the second marker stands in for team B, and the main marker for synchrony.
+    T.b = ps[0].levels[$('marker2').value]; T.sync = T.a;
+  } else {
+    T.a = mean(ps.filter((_, i) => i % 2 === 0).map(p => p.levels[m]));
+    T.b = mean(ps.filter((_, i) => i % 2 === 1).map(p => p.levels[m]));
+    T.sync = d.sync_level;
+  }
   statusEl.textContent = ps.length
     ? `${ps.length} headset${ps.length === 1 ? '' : 's'} live${d.sim ? ' (simulated)' : ''}`
     : 'Waiting for headsets';
-  readEl.textContent = `A ${T.a.toFixed(2)} · B ${T.b.toFixed(2)} · sync ${T.sync.toFixed(2)}`;
+  if (simMode !== 'off') statusEl.textContent = 'Simulating' + (simMode === 'cursor' ? ' · move the cursor' : '');
+  readEl.textContent = single ? `marker ${T.a.toFixed(2)} · second ${T.b.toFixed(2)}`
+    : `A ${T.a.toFixed(2)} · B ${T.b.toFixed(2)} · sync ${T.sync.toFixed(2)}`;
+  onCheck(ps[0] && ps[0].check);
+  drawBars(ps);
+  onConn(d.conn);
   const cal = d.calibration, nCal = ps.filter(p => p.calibrated).length;
   calEl.classList.toggle('on', cal.active);
   if (cal.active) {
@@ -122,13 +221,32 @@ function onData(d) {
 function connect() {
   if (location.protocol === 'file:') { statusEl.textContent = 'Demo mode (hub not running)'; return; }
   sock = new WebSocket(`ws://${location.host}/ws`);
-  sock.onopen = () => { live = true; };
+  sock.onopen = () => { live = true; sendConn(); if (simMode !== 'off') sendSimulate(); };
   sock.onmessage = e => onData(JSON.parse(e.data));
   sock.onclose = () => { live = false; statusEl.textContent = 'Hub disconnected, retrying'; setTimeout(connect, 1500); };
 }
 connect();
+// Simulate: 'off' uses the headsets; 'random' drifts by itself; 'cursor' follows the
+// pointer (left-right drives A, up-down drives B). The hub is also asked to run a fake
+// 32-channel headset so the Brain and Slices views have something to show.
+let simMode = 'off', pointer = [.5, .5], lastDrive = 0;
+function sendSimulate() {
+  send({ type: 'simulate', on: simMode !== 'off', drive: simMode === 'cursor' ? [pointer[0], pointer[1]] : null });
+}
+function setSimMode(v) {
+  simMode = v;
+  $('simBtn').textContent = 'Simulate: ' + { off: 'Off', random: 'Random', cursor: 'Cursor' }[v] + ' ▾';
+  $('simBtn').classList.toggle('on', v !== 'off');
+  sendSimulate();
+}
+addEventListener('pointermove', e => {
+  pointer = [e.clientX / innerWidth, 1 - e.clientY / innerHeight];
+  if (simMode === 'cursor' && performance.now() - lastDrive > 120) { lastDrive = performance.now(); sendSimulate(); }
+});
 function updateSignal(t) {
-  if (!live) {  // no hub: drift on our own so the page still shows something
+  if (simMode === 'cursor') {
+    T.a = pointer[0]; T.b = pointer[1]; T.sync = (pointer[0] + pointer[1]) / 2;
+  } else if (simMode === 'random' || !live) {  // also when there is no hub, so the page still shows something
     T.a = .5 + .45 * Math.sin(t * .23) * Math.cos(t * .071 + 1);
     T.b = .5 + .45 * Math.sin(t * .19 + 2) * Math.cos(t * .053);
     T.sync = .5 + .5 * Math.sin(t * .11 + 4);
@@ -292,12 +410,12 @@ const hud = { l: $('hl'), r: $('hr'), c: $('hc'), b: $('hb') };
 function stepTug() {
   if (flash > 0) { if (--flash === 0) { U.PX = 0; bv = 0; } }
   else {
-    bv += (S.b - S.a) * .0009; bv *= .97; U.PX += bv;
+    bv += ((single ? .5 : S.b) - S.a) * .0009; bv *= .97; U.PX += bv;
     if (Math.abs(U.PX) >= 1) { U.PX = Math.sign(U.PX); score[U.PX < 0 ? 0 : 1]++; flash = 90; }
   }
   U.F = flash ? Math.sin(flash * .3) ** 2 : 0;
-  hud.l.textContent = 'A  ' + score[0]; hud.r.textContent = score[1] + '  B';
-  hud.c.textContent = flash ? (U.PX < 0 ? 'A' : 'B') + ' scores' : '';
+  hud.l.textContent = (single ? 'You  ' : 'A  ') + score[0]; hud.r.textContent = score[1] + (single ? '  Baseline' : '  B');
+  hud.c.textContent = flash ? (U.PX < 0 ? (single ? 'You score' : 'A scores') : (single ? 'Baseline scores' : 'B scores')) : '';
 }
 function stepSync(dt) {
   const s = S.sync;
@@ -323,10 +441,17 @@ function setup() {
       hint: 'Team A high: 150,000 stars gather into a slow spiral galaxy. Low: they scatter into a warm swarm. Team B shifts the colour.' },
     { name: 'Aurora', ...full(FS_AURORA),
       hint: 'Team A high: slow, cool, silky. Low: fast, warm, turbulent. Team B sets the brightness; synchrony adds gold.' },
-    { name: 'Tug of war', ...full(FS_TUG), step: stepTug,
-      hint: 'The team holding the higher marker pulls the orb to their side.' },
-    { name: 'Synchrony', ...full(FS_SYNC), step: stepSync,
+    { name: 'Tug of war', ...full(FS_TUG), step: stepTug, tug: true,
+      hint: 'The team holding the higher marker pulls the orb to their side.',
+      solo: 'You against your own baseline: hold the marker above your resting level to pull the orb to your side. Calibrate first.' },
+    { name: 'Synchrony', ...full(FS_SYNC), step: stepSync, pair: true,
       hint: 'Two brains as two rings. As synchrony rises they pulse together, drift closer, turn gold and a bridge forms.' },
+    { name: 'Brain', custom: drawBrain, brain: true,
+      hint: 'Each bright bond is synchrony between two electrodes in the Marker band; only the strongest are shown. Electrodes glow with the strength of the Second marker band. Colours follow fibre direction, as in diffusion imaging: red left to right, green front to back, blue up and down. Drag to rotate.' },
+    { name: 'Network', custom: drawNetwork, brain: true, flat: true,
+      hint: 'The brain from above with one node per electrode. Lines join the electrode pairs that are most synchronised in the Marker band: cyan for weaker, red for the strongest. Node size is the strength of the Second marker band.' },
+    { name: 'Signal check', overlay: drawCheck,
+      hint: 'Plain readout from the first headset, no calibration needed. Close your eyes for 10 seconds, or clench your teeth, and watch the numbers.' },
     { name: 'Kaleidoscope', ...full(FS_KALEIDO),
       hint: 'Team A smooths the pattern, Team B zooms and adds rings, synchrony shifts the colour.' },
   ];
@@ -337,7 +462,7 @@ function draw(m, t) {
   const u = n => p.loc[n] !== undefined ? p.loc[n] : (p.loc[n] = gl.getUniformLocation(p, n));
   gl.uniform2f(u('R'), W, H);
   gl.uniform1f(u('T'), t % 3600);
-  gl.uniform1f(u('A'), S.a); gl.uniform1f(u('B'), S.b); gl.uniform1f(u('S'), S.sync);
+  gl.uniform1f(u('A'), S.a); gl.uniform1f(u('B'), m.tug && single ? .5 : S.b); gl.uniform1f(u('S'), S.sync);
   for (const k in U) gl.uniform1f(u(k), U[k]);
   if (m.stars) {
     gl.clearColor(.02, .024, .04, 1); gl.clear(gl.COLOR_BUFFER_BIT);
@@ -349,27 +474,543 @@ function draw(m, t) {
   }
 }
 
+// ---- Signal check: plain 2D readout of raw alpha and muscle amplitude ----
+const oc = $('o'), og = oc.getContext('2d');
+const HIST = 600;  // 60 s at 10 updates per second
+const chk = { cur: null, alpha: [], muscle: [] };
+// Guided test: four timed states, averaged and saved by the hub.
+const PHASES = [
+  { id: 'open', text: 'Eyes open, look at the screen', s: 15 },
+  { id: 'closed', text: 'Close your eyes until the beep', s: 15 },
+  { id: 'clench', text: 'Eyes open, clench your teeth', s: 6 },
+  { id: 'relax', text: 'Relax your jaw', s: 6 },
+];
+const SETTLE = 2;  // seconds skipped at the start of each state
+const test = { on: false, i: 0, t0: 0, data: null, result: null };
+let actx = null;
+function beep(freq, times = 1) {
+  try {
+    actx = actx || new AudioContext();
+    for (let k = 0; k < times; k++) {
+      const o = actx.createOscillator(), g2 = actx.createGain(), t = actx.currentTime + k * .25;
+      o.frequency.value = freq; g2.gain.setValueAtTime(.2, t); g2.gain.exponentialRampToValueAtTime(.001, t + .2);
+      o.connect(g2).connect(actx.destination); o.start(t); o.stop(t + .2);
+    }
+  } catch (e) {}
+}
+function startTest() {
+  test.data = Object.fromEntries(PHASES.map(ph => [ph.id, { alpha: [], muscle: [] }]));
+  test.on = true; test.i = 0; test.t0 = performance.now(); test.result = null;
+  beep(660);
+}
+function stepTest() {
+  if (!test.on || performance.now() - test.t0 < PHASES[test.i].s * 1000) return;
+  test.i++; test.t0 = performance.now();
+  if (test.i < PHASES.length) { beep(PHASES[test.i - 1].id === 'closed' ? 880 : 660, PHASES[test.i - 1].id === 'closed' ? 2 : 1); return; }
+  test.on = false; beep(880, 3);
+  const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+  const m = Object.fromEntries(PHASES.map(ph => [ph.id, { alpha: avg(test.data[ph.id].alpha), muscle: avg(test.data[ph.id].muscle), samples: test.data[ph.id].alpha.length }]));
+  test.result = { states: m, alpha_ratio: m.closed.alpha / m.open.alpha, muscle_ratio: m.clench.muscle / m.relax.muscle };
+  send({ type: 'save_test', result: test.result });
+}
+$('testBtn').onclick = startTest;
+function onCheck(q) {
+  chk.cur = q || null;
+  if (!q) return;
+  if (test.on && performance.now() - test.t0 > SETTLE * 1000) {
+    const dd = test.data[PHASES[test.i].id]; dd.alpha.push(q.alpha); dd.muscle.push(q.muscle);
+  }
+  chk.alpha.push(q.alpha); chk.muscle.push(q.muscle);
+  if (chk.alpha.length > HIST) { chk.alpha.shift(); chk.muscle.shift(); }
+}
+const median = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : 0; };
+function drawCheck() {
+  const d = Math.min(devicePixelRatio || 1, 2), w = innerWidth, h = innerHeight;
+  if (oc.width !== Math.floor(w * d) || oc.height !== Math.floor(h * d)) { oc.width = Math.floor(w * d); oc.height = Math.floor(h * d); }
+  og.setTransform(d, 0, 0, d, 0, 0);
+  og.fillStyle = '#05060a'; og.fillRect(0, 0, w, h);
+  og.textBaseline = 'alphabetic';
+  const L = 24, Rr = w - 24, top = 96, bottom = h - 110, H = bottom - top;
+  if (!chk.cur) {
+    og.fillStyle = '#e8e8f0'; og.font = '600 22px system-ui'; og.textAlign = 'center';
+    og.fillText('Waiting for a signal from the first headset', w / 2, h / 2);
+    return;
+  }
+  stepTest();
+  const th = H * .28, ty = top + th / 2;
+  if (test.on || test.result) {
+    og.textAlign = 'center'; og.fillStyle = '#e8e8f0';
+    if (test.on) {
+      const ph = PHASES[test.i], left = Math.ceil(ph.s - (performance.now() - test.t0) / 1000);
+      og.font = '600 34px system-ui'; og.fillText(ph.text, w / 2, ty - 6);
+      og.font = '600 26px system-ui'; og.fillStyle = 'rgba(232,232,240,.6)';
+      og.fillText(`${left} s  ·  step ${test.i + 1} of ${PHASES.length}`, w / 2, ty + 34);
+    } else {
+      const r = test.result, st = r.states, f1 = v => v == null ? '?' : v.toFixed(1);
+      og.font = '600 20px system-ui';
+      og.fillStyle = 'hsl(190,90%,62%)';
+      og.fillText(`Alpha: ${f1(st.open.alpha)} µV eyes open → ${f1(st.closed.alpha)} µV eyes closed  (×${r.alpha_ratio.toFixed(2)})  ${r.alpha_ratio >= 1.3 ? '✓ clear rise' : 'no clear rise'}`, w / 2, ty - 18);
+      og.fillStyle = 'hsl(20,90%,62%)';
+      og.fillText(`Muscle: ${f1(st.relax.muscle)} µV relaxed → ${f1(st.clench.muscle)} µV clenched  (×${r.muscle_ratio.toFixed(2)})  ${r.muscle_ratio >= 2 ? '✓ clear jump' : 'no clear jump'}`, w / 2, ty + 14);
+      og.fillStyle = 'rgba(232,232,240,.5)'; og.font = '13px system-ui';
+      og.fillText('Saved in the recordings folder', w / 2, ty + 42);
+    }
+  }
+  const tr = (test.on || test.result) ? [0, 0] : chk.cur.trace;
+  const scale = Math.max(40, ...tr.map(Math.abs));
+  og.strokeStyle = 'rgba(232,232,240,.85)'; og.lineWidth = 1.2; og.beginPath();
+  tr.forEach((v, i) => { const x = L + (Rr - L) * i / (tr.length - 1), y = ty - v / scale * th * .48; i ? og.lineTo(x, y) : og.moveTo(x, y); });
+  og.stroke();
+  og.fillStyle = 'rgba(232,232,240,.55)'; og.font = '12px system-ui'; og.textAlign = 'left';
+  if (!(test.on || test.result)) og.fillText(`Live signal, last 3 seconds (±${Math.round(scale)} µV)`, L, top + 4);
+  // two readouts with 60 s history
+  const rows = [
+    { key: 'alpha', label: 'Alpha (8–13 Hz)', tip: 'Close your eyes: this should rise', hue: 190 },
+    { key: 'muscle', label: 'Muscle (25–45 Hz)', tip: 'Clench your teeth: this should jump', hue: 20 },
+  ];
+  const rh = (H - th - 30) / 2;
+  rows.forEach((r, k) => {
+    const y0 = top + th + 30 + k * rh, hist = chk[r.key], v = chk.cur[r.key];
+    const base = median(hist) || v || 1, ratio = v / base;
+    const col = `hsl(${r.hue},90%,62%)`;
+    og.textAlign = 'left'; og.fillStyle = col; og.font = '600 20px system-ui';
+    og.fillText(r.label, L, y0 + 22);
+    og.fillStyle = 'rgba(232,232,240,.6)'; og.font = '13px system-ui';
+    og.fillText(r.tip, L, y0 + 42);
+    og.fillStyle = '#e8e8f0'; og.font = '600 44px system-ui';
+    og.fillText(`×${ratio.toFixed(1)}`, L, y0 + 96);
+    og.fillStyle = 'rgba(232,232,240,.6)'; og.font = '13px system-ui';
+    og.fillText(`${v.toFixed(1)} µV now · ${base.toFixed(1)} µV typical`, L, y0 + 118);
+    // history chart: the scale tops out at 4x typical, or the largest value seen
+    const cx = L + 250, cw = Rr - cx, ch = rh - 34, cy = y0 + 10;
+    if (cw < 80) return;
+    const top4 = Math.max(base * 4, ...hist);
+    og.strokeStyle = 'rgba(255,255,255,.12)'; og.lineWidth = 1;
+    og.strokeRect(cx, cy, cw, ch);
+    const by = cy + ch - base / top4 * ch;
+    og.setLineDash([4, 4]); og.beginPath(); og.moveTo(cx, by); og.lineTo(cx + cw, by); og.stroke(); og.setLineDash([]);
+    og.strokeStyle = col; og.lineWidth = 2; og.beginPath();
+    hist.forEach((x, i) => { const px = cx + cw * (i + HIST - hist.length) / (HIST - 1), py = cy + ch - Math.min(x / top4, 1) * ch; i ? og.lineTo(px, py) : og.moveTo(px, py); });
+    og.stroke();
+    og.fillStyle = 'rgba(232,232,240,.45)'; og.font = '11px system-ui'; og.textAlign = 'right';
+    og.fillText('last 60 seconds · dashed line = typical', cx + cw, cy + ch + 14);
+  });
+}
+
+// =====================================================================
+// Brain: a fibre-tract brain. Faint static fibres give the shape; bright
+// bonds between electrodes show their synchrony; electrodes glow with power.
+// Brain space: x = right, y = front, z = up.
+// =====================================================================
+const VS_FIB = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 pos;layout(location=1) in float tt;layout(location=2) in vec3 col;
+layout(location=3) in float edge;layout(location=4) in float seed;
+uniform sampler2D ST;uniform vec2 R,OFF;uniform float T,YAW,PITCH,GHOST;
+out vec3 vc;out float va;
+void main(){
+  float s=edge<0.?1.:texelFetch(ST,ivec2(int(edge+.5),0),0).r;
+  vec3 p=pos;p.z+=.1;
+  p.xy=mat2(cos(YAW),sin(YAW),-sin(YAW),cos(YAW))*p.xy;
+  p.yz=mat2(cos(PITCH),sin(PITCH),-sin(PITCH),cos(PITCH))*p.yz;
+  float zc=p.y+3.6;
+  vec2 xy=vec2(p.x,p.z)*2.65/zc;xy.x*=R.y/R.x;
+  gl_Position=(edge>=0.&&s<.004)?vec4(2.,2.,2.,1.):vec4(xy+OFF,0.,1.);
+  float depth=clamp(1.15-p.y*.45,.35,1.6);
+  if(edge<0.){
+    va=GHOST*depth*(.75+.25*sin(seed*40.+T*.4+tt*5.));
+  }else{
+    float ph=fract(tt*1.2-T*(.22+.25*seed)+seed*7.);
+    float pulse=exp(-pow((ph-.5)*7.,2.));
+    va=s*depth*(.16+.95*pulse)*smoothstep(0.,.08,tt)*smoothstep(1.,.92,tt);
+  }
+  vc=col;
+}`;
+const FS_FIB = `#version 300 es
+precision highp float;in vec3 vc;in float va;out vec4 o;
+void main(){o=vec4(vc*va,1.);}`;
+const VS_NODE = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 pos;layout(location=1) in float id;
+uniform sampler2D PT;uniform vec2 R;uniform float T,YAW,PITCH,BLOB;
+out vec3 vc;out float va;
+void main(){
+  float pw=texelFetch(PT,ivec2(int(id+.5),0),0).r;
+  vec3 p=pos;p.z+=.1;
+  p.xy=mat2(cos(YAW),sin(YAW),-sin(YAW),cos(YAW))*p.xy;
+  p.yz=mat2(cos(PITCH),sin(PITCH),-sin(PITCH),cos(PITCH))*p.yz;
+  float zc=p.y+3.6;
+  vec2 xy=vec2(p.x,p.z)*2.65/zc;xy.x*=R.y/R.x;
+  gl_Position=vec4(xy,0.,1.);
+  float depth=clamp(1.15-p.y*.45,.35,1.6);
+  float a=max(pw,0.);
+  // heat palette, as on activation maps: dark red, orange, yellow, white
+  vec3 hot=clamp(vec3(a*3.,a*3.-1.,a*3.-2.),0.,1.);
+  if(BLOB>.5){
+    gl_PointSize=R.y*.55/zc;
+    vc=hot+vec3(.12,0.,.02);va=pw<0.?0.:.16*a*a*depth;
+  }else{
+    gl_PointSize=R.y*(.034+.045*a)/zc;
+    vc=pw<0.?vec3(.5,.08,.08):mix(vec3(.55,.75,1.),vec3(1.),a);
+    va=(pw<0.?.5:.6+.6*a)*depth;
+  }
+}`;
+const FS_NODE = `#version 300 es
+precision highp float;in vec3 vc;in float va;out vec4 o;
+void main(){float d=length(gl_PointCoord-.5)*2.;o=vec4(vc*va*exp(-d*d*3.5)*smoothstep(1.,.7,d),1.);}`;
+
+const BR = { yaw: 2.5, pitch: .22, drag: null, scale: [.8, 1., .78], sig: '', n: 0, pairs: [], target: null, cur: null, power: null, powerCur: null, labels: [], pos: [], good: [], info: null };
+const SEG = 18, STRANDS = 4, TOP_BONDS = 45;
+const rnd = (a = 1) => (Math.random() * 2 - 1) * a;
+const bez3 = (a, b, c, d, t) => { const u = 1 - t; return [0, 1, 2].map(i => u * u * u * a[i] + 3 * u * u * t * b[i] + 3 * u * t * t * c[i] + t * t * t * d[i]); };
+const bez2 = (a, b, c, t) => bez3(a, [0, 1, 2].map(i => a[i] + 2 / 3 * (b[i] - a[i])), [0, 1, 2].map(i => c[i] + 2 / 3 * (b[i] - c[i])), c, t);
+
+// Appends one fibre (a polyline) to `out` as line segments: pos3, t, colour3, edge id, seed.
+// Colour follows local direction, as in diffusion imaging: red left-right, green front-back, blue up-down.
+function fibre(out, curve, edge, seg = SEG) {
+  const seed = Math.random(), pts = [];
+  for (let i = 0; i <= seg; i++) pts.push(curve(i / seg));
+  for (let i = 0; i < seg; i++) {
+    const a = pts[i], b = pts[i + 1], d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...d) || 1;
+    const col = d.map(v => Math.pow(Math.abs(v) / l, .6));
+    out.push(...a, i / seg, ...col, edge, seed, ...b, (i + 1) / seg, ...col, edge, seed);
+  }
+}
+function cortexPoint(side, minZ = -.4) {
+  for (;;) {
+    const z = Math.random() * (1 - minZ) + minZ, a = Math.random() * 6.283, r = Math.sqrt(Math.max(0, 1 - z * z));
+    const k = .84 + Math.random() * .14, x = r * Math.cos(a);
+    if (side && x * side < .08) continue;
+    return [x * .76 * k, r * Math.sin(a) * .98 * k, z * .74 * k];
+  }
+}
+function ghostFibres() {
+  const out = [];
+  for (let i = 0; i < 620; i++) {  // callosal: cortex, through the midline, to the mirror side
+    const A = cortexPoint(-1, -.05), B = [-A[0] + rnd(.08), A[1] + rnd(.1), A[2] + rnd(.08)];
+    const M = [rnd(.01), A[1] * .55 - .04 + rnd(.03), .16 + .1 * (1 - Math.abs(A[1])) + rnd(.02)];
+    fibre(out, t => t < .5 ? bez2(A, [A[0] * .3, A[1] * .2 + M[1] * .8, M[2] + .02], M, t * 2)
+      : bez2(M, [B[0] * .3, B[1] * .2 + M[1] * .8, M[2] + .02], B, t * 2 - 1), -1, 22);
+  }
+  for (let i = 0; i < 520; i++) {  // association: long front-to-back arcs within one hemisphere
+    const s = i % 2 ? 1 : -1, A = cortexPoint(s), B = cortexPoint(s);
+    if (Math.abs(A[1] - B[1]) < .5) { i--; continue; }
+    const m = [(A[0] + B[0]) / 2 * .78, (A[1] + B[1]) / 2, (A[2] + B[2]) / 2 * .6];
+    fibre(out, t => bez2(A, m, B, t), -1);
+  }
+  for (let i = 0; i < 60; i++) {  // cingulum-like arcs hugging the midline
+    const s = i % 2 ? 1 : -1, x = s * (.05 + Math.random() * .09), j = rnd(.09);
+    fibre(out, t => bez3([x, .62 + j, .02], [x, .45, .62 + j], [x, -.5, .62 + j], [x, -.66 + j, .0], t), -1);
+  }
+  for (let i = 0; i < 520; i++) {  // projection: cortex down through the core into the brainstem
+    const s = i % 2 ? 1 : -1, A = cortexPoint(s, -.05);
+    const IC = [s * .17 + rnd(.04), -.02 + rnd(.05), rnd(.04)], BS = [s * .04 + rnd(.035), -.2 + rnd(.035), -1.08];
+    fibre(out, t => bez3(A, [A[0] * .45 + IC[0] * .55, A[1] * .45 + IC[1] * .55, A[2] * .45], [IC[0], IC[1] - .05, IC[2] - .3], BS, t), -1, 22);
+  }
+  for (let i = 0; i < 260; i++) {  // cerebellum: stacked horizontal leaves at the back
+    const s = i % 2 ? 1 : -1, b = rnd(1.1), a0 = Math.random() * 6.283, len = 1.5 + Math.random() * 2.5, k = .8 + Math.random() * .2;
+    fibre(out, t => { const a = a0 + t * len; return [s * .2 + .25 * k * Math.cos(a) * Math.cos(b), -.47 + .24 * k * Math.sin(a) * Math.cos(b), -.47 + .17 * k * Math.sin(b)]; }, -1);
+  }
+  return new Float32Array(out);
+}
+
+let fibProg, nodeProg, ghostVao, ghostCount, bondVao, bondBuf, bondCount = 0, nodeVao, nodeBuf, stTex, ptTex;
+function fibreVao(buf) {
+  const v = gl.createVertexArray(); gl.bindVertexArray(v); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  [[0, 3, 0], [1, 1, 12], [2, 3, 16], [3, 1, 28], [4, 1, 32]].forEach(([loc, size, off]) => {
+    gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 36, off);
+  });
+  return v;
+}
+function floatTex() {
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  return t;
+}
+function setupBrain() {
+  fibProg = program(VS_FIB, FS_FIB); nodeProg = program(VS_NODE, FS_NODE);
+  const g0 = ghostFibres(), gb = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, gb); gl.bufferData(gl.ARRAY_BUFFER, g0, gl.STATIC_DRAW);
+  ghostVao = fibreVao(gb); ghostCount = g0.length / 9;
+  bondBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bondBuf); bondVao = fibreVao(bondBuf);
+  nodeBuf = gl.createBuffer(); nodeVao = gl.createVertexArray(); gl.bindVertexArray(nodeVao); gl.bindBuffer(gl.ARRAY_BUFFER, nodeBuf);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 16, 0);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 1, gl.FLOAT, false, 16, 12);
+  stTex = floatTex(); ptTex = floatTex();
+}
+// Called when the hub's electrode map changes: lay bonds between every pair of electrodes.
+function buildBonds(c) {
+  BR.sig = c.labels.join('|'); BR.labels = c.labels; BR.n = c.labels.length;
+  BR.pos = c.pos.map(p => p.map((v, i) => v * BR.scale[i]));
+  BR.pairs = [];
+  const out = [], nodes = [];
+  BR.pos.forEach((p, i) => nodes.push(...p, i));
+  for (let i = 0; i < BR.n; i++) for (let j = i + 1; j < BR.n; j++) {
+    const A = BR.pos[i], B = BR.pos[j], e = BR.pairs.length; BR.pairs.push([i, j]);
+    const d = Math.hypot(A[0] - B[0], A[1] - B[1], A[2] - B[2]), f = 1 - .55 * Math.min(d / 1.6, 1);
+    for (let s = 0; s < STRANDS; s++) {
+      const m = [(A[0] + B[0]) / 2 * f + rnd(.05), (A[1] + B[1]) / 2 * f + rnd(.05), (A[2] + B[2]) / 2 * f + rnd(.05) + .16 * Math.min(d, 1.2)];
+      const a = A.map(v => v + rnd(.018)), b = B.map(v => v + rnd(.018));
+      fibre(out, t => bez2(a, m, b, t), e);
+    }
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER, bondBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(out), gl.STATIC_DRAW); bondCount = out.length / 9;
+  gl.bindBuffer(gl.ARRAY_BUFFER, nodeBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(nodes), gl.STATIC_DRAW);
+  BR.target = new Float32Array(BR.pairs.length); BR.cur = new Float32Array(BR.pairs.length);
+  BR.power = new Float32Array(BR.n); BR.powerCur = new Float32Array(BR.n); BR.primed = false;
+}
+function onConn(c) {
+  BR.info = c || null;
+  if (!c || !gl) return;
+  if (c.labels.join('|') !== BR.sig) buildBonds(c);
+  BR.good = c.good;
+  // Show only the strongest bonds, scaled between the weakest shown and the strongest.
+  const live = [];
+  BR.pairs.forEach(([i, j], e) => { if (c.good[i] && c.good[j]) live.push(c.matrix[e]); });
+  live.sort((a, b) => b - a);
+  const hi = live[0] || 1, lo = live.length ? live[Math.min(TOP_BONDS, live.length) - 1] : 1;
+  BR.pairs.forEach(([i, j], e) => {
+    const v = c.matrix[e];
+    BR.target[e] = c.good[i] && c.good[j] && v >= lo && hi > 0 ? .18 + .82 * Math.pow((v - lo) / (hi - lo + 1e-6), 1.3) : 0;
+  });
+  c.power.forEach((v, i) => BR.power[i] = c.good[i] ? v : -1);
+  if (!BR.primed) { BR.powerCur.set(BR.power); BR.primed = true; }  // start at the real values, not at zero
+}
+function project(p) {
+  const x0 = p[0], y0 = p[1], z0 = p[2] + .1, cy = Math.cos(BR.yaw), sy = Math.sin(BR.yaw), cp = Math.cos(BR.pitch), sp = Math.sin(BR.pitch);
+  const x = cy * x0 - sy * y0, y1 = sy * x0 + cy * y0, y = cp * y1 - sp * z0, z = sp * y1 + cp * z0, zc = y + 3.6;
+  return [(x * 2.65 / zc * (H / W) + 1) / 2 * innerWidth, (1 - z * 2.65 / zc) / 2 * innerHeight, y];
+}
+const lab = document.createElement('canvas'); lab.style.cssText = 'pointer-events:none;display:none'; c.after(lab);
+const lg = lab.getContext('2d');
+function drawLabels() {
+  const d = Math.min(devicePixelRatio || 1, 2), w = innerWidth, h = innerHeight;
+  if (lab.width !== Math.floor(w * d) || lab.height !== Math.floor(h * d)) { lab.width = Math.floor(w * d); lab.height = Math.floor(h * d); }
+  lg.setTransform(d, 0, 0, d, 0, 0); lg.clearRect(0, 0, w, h);
+  lg.textAlign = 'center'; lg.font = '10px system-ui';
+  if (!BR.info) {
+    lg.fillStyle = 'rgba(232,232,240,.8)'; lg.font = '600 18px system-ui';
+    lg.fillText('Waiting for a headset with a known electrode map', w / 2, h - 150);
+    return;
+  }
+  BR.pos.forEach((p, i) => {
+    const [x, y, depth] = project(p.map(v => v * 1.07));
+    lg.fillStyle = BR.good[i] ? `rgba(232,232,240,${depth > .2 ? .3 : .75})` : 'rgba(255,110,110,.6)';
+    lg.fillText(BR.labels[i], x, y + 3);
+  });
+  const nGood = BR.good.filter(Boolean).length;
+  lg.textAlign = 'left'; lg.font = '12px system-ui'; lg.fillStyle = 'rgba(232,232,240,.6)';
+  lg.fillText(`${BR.info.headset} · ${nGood}/${BR.n} electrodes clean · bonds: ${BR.info.band} ${BR.info.measure === 'lag' ? 'lagged locking' : 'phase locking'} · glow: ${BR.info.power_band} strength`, 16, infoY());
+}
+function drawBrain(t) {
+  if (!BR.drag) BR.yaw += .0022;
+  easeBrain();
+  gl.clearColor(.012, .014, .028, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+  const uni = (p, n) => p.loc[n] !== undefined ? p.loc[n] : (p.loc[n] = gl.getUniformLocation(p, n));
+  const common = p => { gl.useProgram(p); gl.uniform2f(uni(p, 'R'), W, H); gl.uniform1f(uni(p, 'T'), t % 3600); gl.uniform1f(uni(p, 'YAW'), BR.yaw); gl.uniform1f(uni(p, 'PITCH'), BR.pitch); };
+  gl.activeTexture(gl.TEXTURE0);
+  if (BR.cur) {  // soft heat blobs first: overlapping blobs blend into a simple interpolated map
+    gl.bindTexture(gl.TEXTURE_2D, ptTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, BR.n, 1, 0, gl.RED, gl.FLOAT, BR.powerCur);
+    common(nodeProg); gl.uniform1i(uni(nodeProg, 'PT'), 0); gl.bindVertexArray(nodeVao);
+    gl.uniform1f(uni(nodeProg, 'BLOB'), 1); gl.drawArrays(gl.POINTS, 0, BR.n);
+  }
+  common(fibProg); gl.uniform1i(uni(fibProg, 'ST'), 0);
+  gl.bindTexture(gl.TEXTURE_2D, stTex);
+  if (BR.cur) gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, BR.cur.length, 1, 0, gl.RED, gl.FLOAT, BR.cur);
+  gl.uniform2f(uni(fibProg, 'OFF'), 0, 0); gl.uniform1f(uni(fibProg, 'GHOST'), .2);
+  gl.bindVertexArray(ghostVao); gl.drawArrays(gl.LINES, 0, ghostCount);
+  if (BR.cur) {
+    gl.bindVertexArray(bondVao);
+    for (const [ox, oy] of [[0, 0], [2 / W, 0]]) { gl.uniform2f(uni(fibProg, 'OFF'), ox, oy); gl.drawArrays(gl.LINES, 0, bondCount); }
+    gl.bindTexture(gl.TEXTURE_2D, ptTex);
+    common(nodeProg); gl.bindVertexArray(nodeVao);
+    gl.uniform1f(uni(nodeProg, 'BLOB'), 0); gl.drawArrays(gl.POINTS, 0, BR.n);
+  }
+  drawLabels();
+}
+c.addEventListener('pointerdown', e => { if (modes[mode] && modes[mode].brain && !modes[mode].flat) { BR.drag = [e.clientX, e.clientY]; c.setPointerCapture(e.pointerId); } });
+c.addEventListener('pointermove', e => {
+  if (!BR.drag) return;
+  BR.yaw -= (e.clientX - BR.drag[0]) * .008; BR.pitch = Math.max(-1.2, Math.min(1.4, BR.pitch + (e.clientY - BR.drag[1]) * .006));
+  BR.drag = [e.clientX, e.clientY];
+});
+c.addEventListener('pointerup', () => BR.drag = null); c.addEventListener('pointercancel', () => BR.drag = null);
+// The hub computes one band and measure for everyone; tell it what this page wants.
+function sendConn() {
+  const band = v => v === 'lzc' ? 'alpha' : v, b = band(markerEl.value);
+  send({ type: 'conn', band: b, power_band: $('m2wrap').hidden ? b : band($('marker2').value), measure: $('measure').value });
+}
+function updateControls() {
+  const brain = modes.length && !!modes[mode].brain;
+  $('m2wrap').hidden = !(single || brain);
+  $('measureWrap').hidden = !brain;
+  lab.style.display = brain ? 'block' : 'none';
+  sendConn();
+}
+markerEl.addEventListener('change', sendConn); $('marker2').addEventListener('change', sendConn); $('measure').addEventListener('change', sendConn);
+
+// =====================================================================
+// Network: the brain seen from above, electrodes as nodes, lines between
+// the electrode pairs that are most synchronised.
+// =====================================================================
+const FS_TOP = `#version 300 es
+precision highp float;
+uniform vec2 R,CEN;uniform float SC;out vec4 o;
+float h2(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+  return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y);}
+float fb(vec2 p){float v=0.,a=.5;for(int i=0;i<5;i++){v+=a*n2(p);p=p*2.03+vec2(17.,9.);a*=.5;}return v;}
+// Height of the folded surface at a point, for one hemisphere (x measured from its own centre).
+float surf(vec2 q,vec2 seed){
+  float e=length(q/vec2(.375,.97));
+  if(e>=1.)return -1.;
+  vec2 w=q*vec2(1.,.8)*8.+seed;
+  w+=1.6*vec2(fb(w*.6+3.),fb(w*.6+11.));
+  float fold=abs(fb(w)-.5);                       // 0 along the grooves
+  return sqrt(1.-e*e)*(.93+.07*smoothstep(0.,.045,fold));
+}
+void main(){
+  vec2 P=(gl_FragCoord.xy-CEN)/SC;
+  P.x*=1.+.16*smoothstep(-.2,1.,P.y);              // a little narrower at the front
+  float side=P.x<0.?-1.:1.;
+  vec2 q=vec2(P.x-side*.39,P.y);
+  vec2 seed=vec2(side*20.,0.);
+  float hgt=surf(q,seed);
+  vec3 col=vec3(.02,.024,.04);
+  if(hgt>0.){
+    float d=.004;
+    vec3 n=normalize(vec3(surf(q-vec2(d,0.),seed)-surf(q+vec2(d,0.),seed),surf(q-vec2(0.,d),seed)-surf(q+vec2(0.,d),seed),d*2.2));
+    float lit=clamp(dot(n,normalize(vec3(-.45,.5,.75))),0.,1.);
+    float rim=smoothstep(0.,.35,hgt);
+    col=vec3(.66,.67,.7)*(.34+.8*lit)*(.5+.5*rim);
+  }
+  o=vec4(col,1.);
+}`;
+let topProg;
+// The caption sits just above the bottom panel, or at the screen edge when the panel is hidden.
+const infoY = () => $('panel').classList.contains('away') ? innerHeight - 16 : $('panel').getBoundingClientRect().top - 8;
+function easeBrain() {
+  if (!BR.cur) return;
+  for (let e = 0; e < BR.cur.length; e++) BR.cur[e] += (BR.target[e] - BR.cur[e]) * .05;
+  for (let i = 0; i < BR.n; i++) BR.powerCur[i] = BR.power[i] < 0 ? -1 : Math.max(BR.powerCur[i], 0) + (BR.power[i] - Math.max(BR.powerCur[i], 0)) * .06;
+}
+function drawNetwork() {
+  if (!topProg) topProg = program(VS_FULL, FS_TOP);
+  easeBrain();
+  const w = innerWidth, h = innerHeight, top = 64, bottom = 140;
+  const sc = Math.min(w * .9 / 1.9, (h - top - bottom) / 2.2), cx = w / 2, cy = top + (h - top - bottom) / 2;
+  const p = topProg, uni = n => p.loc[n] !== undefined ? p.loc[n] : (p.loc[n] = gl.getUniformLocation(p, n)), k = W / w;
+  gl.useProgram(p); gl.disable(gl.BLEND);
+  gl.uniform2f(uni('R'), W, H); gl.uniform2f(uni('CEN'), cx * k, H - cy * k); gl.uniform1f(uni('SC'), sc * k);
+  gl.bindVertexArray(emptyVao); gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  const d = Math.min(devicePixelRatio || 1, 2);
+  if (lab.width !== Math.floor(w * d) || lab.height !== Math.floor(h * d)) { lab.width = Math.floor(w * d); lab.height = Math.floor(h * d); }
+  lg.setTransform(d, 0, 0, d, 0, 0); lg.clearRect(0, 0, w, h);
+  lg.fillStyle = 'rgba(232,232,240,.5)'; lg.font = '11px system-ui'; lg.textAlign = 'center';
+  lg.fillText('front', cx, cy - sc * 1.04); lg.fillText('L', cx - sc * .92, cy); lg.fillText('R', cx + sc * .92, cy);
+  if (!BR.info) { lg.fillStyle = 'rgba(232,232,240,.8)'; lg.font = '600 18px system-ui'; lg.fillText('Waiting for a headset with a known electrode map', w / 2, h - 150); return; }
+  // electrodes seen from above; the rim electrodes are pulled in slightly so they sit on the brain
+  const pt = BR.pos.map(q => [cx + q[0] / BR.scale[0] * .74 * sc, cy - q[1] / BR.scale[1] * .93 * sc]);
+  lg.lineCap = 'round';
+  BR.pairs.forEach(([i, j], e) => {
+    const s = BR.cur[e];
+    if (s < .02) return;
+    const u = Math.min(1, s * 1.15);  // weaker bonds cyan, strongest red
+    const col = `rgba(${Math.round(70 + 185 * u)},${Math.round(215 - 150 * u)},${Math.round(255 - 200 * u)},${.25 + .7 * s})`;
+    lg.strokeStyle = col; lg.shadowColor = col; lg.shadowBlur = 10; lg.lineWidth = .8 + 3.2 * s;
+    const mx = (pt[i][0] + pt[j][0]) / 2, my = (pt[i][1] + pt[j][1]) / 2;
+    lg.beginPath(); lg.moveTo(...pt[i]); lg.quadraticCurveTo(mx + (cx - mx) * .12, my + (cy - my) * .12, ...pt[j]); lg.stroke();
+  });
+  lg.shadowBlur = 0;
+  pt.forEach(([x, y], i) => {
+    const good = BR.good[i], a = good ? Math.max(BR.powerCur[i], 0) : 0, r = 4.5 + 10 * a;
+    const g2 = lg.createRadialGradient(x - r * .35, y - r * .35, r * .1, x, y, r);
+    if (good) { g2.addColorStop(0, '#ffd9cf'); g2.addColorStop(.45, `hsl(${8 + 28 * a},90%,${52 + 8 * a}%)`); g2.addColorStop(1, '#7a1408'); }
+    else { g2.addColorStop(0, '#888'); g2.addColorStop(1, '#333'); }
+    lg.fillStyle = g2; lg.beginPath(); lg.arc(x, y, r, 0, 6.283); lg.fill();
+    lg.fillStyle = 'rgba(255,255,255,.9)'; lg.font = '10px system-ui'; lg.textAlign = 'center';
+    lg.shadowColor = '#000'; lg.shadowBlur = 4; lg.fillText(BR.labels[i], x, y + r + 11); lg.shadowBlur = 0;
+  });
+  const nGood = BR.good.filter(Boolean).length;
+  lg.textAlign = 'left'; lg.font = '12px system-ui'; lg.fillStyle = 'rgba(232,232,240,.6)';
+  lg.fillText(`${BR.info.headset} · ${nGood}/${BR.n} electrodes clean · lines: ${BR.info.band} ${BR.info.measure === 'lag' ? 'lagged locking' : 'phase locking'} · node size: ${BR.info.power_band} strength`, 16, infoY());
+}
+
 // ---- UI ----
 const topBar = $('top'), hint = $('hint');
+function hintFor(mm) {
+  return !single || mm.overlay ? mm.hint
+    : mm.solo || (mm.brain ? mm.hint : 'Single player. ' + mm.hint.replace(/Team A/g, 'Your marker').replace(/Team B/g, 'Your second marker').replace(/synchrony/g, 'a high marker'));
+}
 function setMode(i) {
   mode = i;
   for (const k in hud) hud[k].textContent = '';
-  modes.forEach((m, j) => m.btn.classList.toggle('on', j === mode));
-  hint.textContent = modes[mode].hint;
+  modes.forEach((m, j) => { m.btn.classList.toggle('on', j === mode); m.btn.hidden = single && !!m.pair; });
+  oc.style.display = modes[mode].overlay ? 'block' : 'none';
+  $('testBtn').hidden = !modes[mode].overlay;
+  updateControls();
 }
 function fullscreen() {
   document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
 }
-let idleTimer;
-function wake() {
+// Pill menus: a rounded button that opens a small list, in place of native dropdowns.
+let openMenuEl = null;
+function closeMenu() { if (openMenuEl) { openMenuEl.remove(); openMenuEl = null; place(); } }
+function openMenu(anchor, items) {
+  const was = openMenuEl && openMenuEl.anchor === anchor;
+  closeMenu();
+  if (was) return;
+  const menu = document.createElement('div'); menu.className = 'menu'; menu.anchor = anchor;
+  for (const it of items) {
+    const b = document.createElement('button'); b.textContent = it.label; b.classList.toggle('on', !!it.on);
+    b.onclick = () => { closeMenu(); it.pick(); };
+    menu.append(b);
+  }
+  document.body.append(menu);
+  const r = anchor.getBoundingClientRect();
+  menu.style.left = Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8)) + 'px';
+  menu.style.bottom = (innerHeight - r.top + 8) + 'px';
+  openMenuEl = menu;
+}
+addEventListener('pointerdown', e => { if (openMenuEl && !openMenuEl.contains(e.target) && e.target !== openMenuEl.anchor) closeMenu(); });
+for (const sel of document.querySelectorAll('#panel select')) {
+  const btn = document.createElement('button');
+  sel.style.display = 'none'; sel.after(btn);
+  const update = () => btn.textContent = sel.selectedOptions[0].textContent + ' ▾';
+  sel.addEventListener('change', update); update();
+  btn.onclick = e => {
+    e.preventDefault();
+    openMenu(btn, [...sel.options].map(o => ({ label: o.textContent, on: o.value === sel.value, pick: () => { sel.value = o.value; sel.dispatchEvent(new Event('change')); } })));
+  };
+}
+$('simBtn').onclick = () => openMenu($('simBtn'), [
+  { label: 'Off: use the headsets', on: simMode === 'off', pick: () => setSimMode('off') },
+  { label: 'Random: drifts by itself', on: simMode === 'random', pick: () => setSimMode('random') },
+  { label: 'Cursor: left-right and up-down', on: simMode === 'cursor', pick: () => setSimMode('cursor') },
+]);
+$('barsBtn').onclick = () => { barsOn.checked = !barsOn.checked; toggleBars(); };
+
+// In full screen the top bar and bottom panel show only while the cursor is near them.
+const panel = $('panel');
+let idleTimer, lastY = -1;
+function place(e) {
+  if (e) lastY = e.clientY;
+  const fs = !!document.fullscreenElement;
+  topBar.classList.toggle('away', fs && !(lastY >= 0 && lastY < 110));
+  panel.classList.toggle('away', fs && !openMenuEl && !(lastY > innerHeight - panel.offsetHeight - 70));
   document.body.classList.remove('idle');
   clearTimeout(idleTimer);
   idleTimer = setTimeout(() => { if (document.fullscreenElement) document.body.classList.add('idle'); }, 3000);
 }
-addEventListener('mousemove', wake); addEventListener('fullscreenchange', wake);
+addEventListener('mousemove', place);
+addEventListener('fullscreenchange', () => { lastY = innerHeight / 2; place(); });
 addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
   if (e.key === 'f') fullscreen();
+  if (e.key === 'm') { barsOn.checked = !barsOn.checked; toggleBars(); }
   const n = +e.key;
   if (n >= 1 && n <= modes.length) setMode(n - 1);
 });
@@ -382,17 +1023,19 @@ function frame(now) {
   U.PA += dt * (.3 + 1.6 * (1 - S.a));
   const m = modes[mode];
   if (m.step) m.step(dt);
-  if (W > 0 && H > 0) draw(m, t);
+  if (m.overlay) m.overlay(); else if (W > 0 && H > 0) m.custom ? m.custom(t) : draw(m, t);
   requestAnimationFrame(frame);
 }
 
 if (!gl) {
   hint.textContent = 'This browser does not support WebGL2, which the visuals need. Try a current Chrome, Safari or Firefox.';
 } else {
-  setup();
+  setup(); setupBrain();
   modes.forEach((m, i) => {
     const b = document.createElement('button'); b.textContent = m.name;
     b.onclick = () => setMode(i);
+    b.onmouseenter = () => { hint.textContent = hintFor(m); hint.classList.add('show'); };
+    b.onmouseleave = () => hint.classList.remove('show');
     topBar.appendChild(b); m.btn = b;
   });
   const gap = document.createElement('span'); gap.className = 'gap'; topBar.appendChild(gap);
