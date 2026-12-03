@@ -57,7 +57,6 @@
 <div id="top" class="ui"><b>MIND GYM</b></div>
 <div id="hint" class="ui"></div>
 <div id="panel" class="ui">
-  <span class="tag" id="status">Connecting</span>
   <label><span class="lbl">Marker</span>
     <select id="marker">
       <option value="alpha">Alpha power</option>
@@ -87,11 +86,14 @@
   <button id="calBtn">Calibrate</button>
   <button id="calReset" hidden>Clear calibration</button>
   <button id="testBtn" hidden>Run 45 s test</button>
+  <button id="rawFilter" hidden>Filter: On</button>
+  <button id="rawHead" hidden>Headset ▾</button>
   <button id="simBtn">Simulate: Off ▾</button>
   <input type="checkbox" id="barsOn" hidden>
   <button id="barsBtn">Metric bars</button>
   <span id="simctl" style="display:contents"></span>
-  <span class="tag" id="read"></span>
+  <span class="tag" id="status" style="margin-left:auto">Connecting</span>
+  <span class="tag" id="read" style="font-variant-numeric:tabular-nums"></span>
 </div>
 <div id="bars"></div>
 <div id="cal"><div>
@@ -143,7 +145,7 @@ function drawBars(ps) {
     barsEl.append(note);
   }
   ps.forEach((p, i) => {
-    $('bh' + i).textContent = `${p.name} · ${p.ready ? `${p.good}/${p.channels} channels clean` : 'no clean signal'}${p.calibrated ? ' · calibrated' : ''}`;
+    $('bh' + i).textContent = `${p.name} · ${p.ready ? (p.fallback ? 'main channels noisy, using the others' : `${p.good}/${p.channels} channels clean`) : 'no clean signal'}${p.calibrated ? ' · calibrated' : ''}`;
     for (const [k] of METRICS) {
       const row = $(`br${i}-${k}`);
       row.querySelector('.fill').style.width = (p.levels[k] * 100) + '%';
@@ -202,6 +204,9 @@ function onData(d) {
   onCheck(ps[0] && ps[0].check);
   drawBars(ps);
   onConn(d.conn);
+  rawState.view = d.rawview || null;
+  const names = ps.map(p => p.name);
+  if (names.join('|') !== rawState.names.join('|')) { rawState.names = names; if (modes.length) updateControls(); }
   const cal = d.calibration, nCal = ps.filter(p => p.calibrated).length;
   calEl.classList.toggle('on', cal.active);
   if (cal.active) {
@@ -211,6 +216,7 @@ function onData(d) {
   if (nCal) statusEl.textContent += ` · ${nCal} calibrated`;
   const dead = ps.filter(p => !p.ready).map(p => p.name);
   if (dead.length) statusEl.textContent += ` · no clean signal: ${dead.join(', ')}`;
+  if (d.stale && d.stale.length) statusEl.textContent += ` · not answering: ${d.stale.join(', ')}`;
   calBtn.textContent = nCal ? 'Recalibrate' : 'Calibrate';
   calReset.hidden = !nCal;
   if (d.sim) {
@@ -221,7 +227,7 @@ function onData(d) {
 function connect() {
   if (location.protocol === 'file:') { statusEl.textContent = 'Demo mode (hub not running)'; return; }
   sock = new WebSocket(`ws://${location.host}/ws`);
-  sock.onopen = () => { live = true; sendConn(); if (simMode !== 'off') sendSimulate(); };
+  sock.onopen = () => { live = true; sendConn(); sendRaw(); if (simMode !== 'off') sendSimulate(); };
   sock.onmessage = e => onData(JSON.parse(e.data));
   sock.onclose = () => { live = false; statusEl.textContent = 'Hub disconnected, retrying'; setTimeout(connect, 1500); };
 }
@@ -449,8 +455,10 @@ function setup() {
     { name: 'Brain', custom: drawBrain, brain: true,
       hint: 'Each bright bond is synchrony between two electrodes in the Marker band; only the strongest are shown. Electrodes glow with the strength of the Second marker band. Colours follow fibre direction, as in diffusion imaging: red left to right, green front to back, blue up and down. Drag to rotate.' },
     { name: 'Network', custom: drawNetwork, brain: true, flat: true,
-      hint: 'The brain from above with one node per electrode. Lines join the electrode pairs that are most synchronised in the Marker band: cyan for weaker, red for the strongest. Node size is the strength of the Second marker band.' },
-    { name: 'Signal check', overlay: drawCheck,
+      hint: 'One node per electrode, shown three ways: on the brain from above, from the left side, and on a ring grouped by lobe. Lines join the electrode pairs that are most synchronised in the Marker band: cyan for weaker, red for the strongest. Node size is the strength of the Second marker band.' },
+    { name: 'Raw signal', overlay: drawRaw, raw: true,
+      hint: 'Every channel of one headset, as it arrives. Blinks show as big slow bumps on the forehead channels, jaw clenching as fast fuzz, and closing your eyes as a steady 10-per-second ripple at the back. Red means no contact or too much noise.' },
+    { name: 'Signal check', test: true, overlay: drawCheck,
       hint: 'Plain readout from the first headset, no calibration needed. Close your eyes for 10 seconds, or clench your teeth, and watch the numbers.' },
     { name: 'Kaleidoscope', ...full(FS_KALEIDO),
       hint: 'Team A smooths the pattern, Team B zooms and adds rings, synchrony shifts the colour.' },
@@ -846,49 +854,117 @@ function updateControls() {
   const brain = modes.length && !!modes[mode].brain;
   $('m2wrap').hidden = !(single || brain);
   $('measureWrap').hidden = !brain;
+  const raw = modes.length && !!modes[mode].raw;
+  $('rawFilter').hidden = !raw; $('rawHead').hidden = !(raw && rawState.names.length > 1);
+  sendRaw();
   lab.style.display = brain ? 'block' : 'none';
   sendConn();
 }
 markerEl.addEventListener('change', sendConn); $('marker2').addEventListener('change', sendConn); $('measure').addEventListener('change', sendConn);
 
 // =====================================================================
-// Network: the brain seen from above, electrodes as nodes, lines between
-// the electrode pairs that are most synchronised.
+// Network: three linked pictures of the same thing, after the classic
+// brain-network figure: the brain from above, from the side, and a ring
+// diagram grouped by lobe. Nodes are electrodes; lines join the electrode
+// pairs that are most synchronised.
 // =====================================================================
 const FS_TOP = `#version 300 es
 precision highp float;
-uniform vec2 R,CEN;uniform float SC;out vec4 o;
-float h2(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
-float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
-  return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y);}
-float fb(vec2 p){float v=0.,a=.5;for(int i=0;i<5;i++){v+=a*n2(p);p=p*2.03+vec2(17.,9.);a*=.5;}return v;}
-// Height of the folded surface at a point, for one hemisphere (x measured from its own centre).
-float surf(vec2 q,vec2 seed){
-  float e=length(q/vec2(.375,.97));
-  if(e>=1.)return -1.;
-  vec2 w=q*vec2(1.,.8)*8.+seed;
-  w+=1.6*vec2(fb(w*.6+3.),fb(w*.6+11.));
-  float fold=abs(fb(w)-.5);                       // 0 along the grooves
-  return sqrt(1.-e*e)*(.93+.07*smoothstep(0.,.045,fold));
+uniform vec2 C1,C2;uniform float S1,S2;uniform sampler2D GYR;out vec4 o;
+float fold(vec2 p){return texture(GYR,p*.62).r;}
+// Surface height seen from above (two hemispheres side by side). Negative outside.
+float topH(vec2 P){
+  float side=P.x<0.?-1.:1.;
+  vec2 q=vec2(P.x-side*.385,P.y);
+  q.x*=1.+.14*smoothstep(-.1,1.,P.y);                 // frontal lobes a little narrower
+  float s=pow(abs(q.x)/.37,2.5)+pow(abs(q.y)/.97,2.2);
+  if(s>=1.)return -1.;
+  float dome=pow(1.-s,.42);
+  return dome*.88+.12*fold(P+vec2(side*3.,0.))*smoothstep(0.,.25,dome);
+}
+// Surface height seen from the left side. Q = (front-back with front to the left, up-down).
+float sideH(vec2 Q){
+  float y=-Q.x,z=Q.y,h=-1.;
+  float lobe=smoothstep(-.4,-.12,y)*smoothstep(.66,.42,y);          // temporal lobe hangs lower
+  float base=-.27-.19*lobe+.07*smoothstep(.45,.8,y);
+  float s=pow(abs(y)/.98,2.3)+pow(abs(z-.02)/.72,2.3);
+  if(s<1.&&z>base){
+    float dome=pow(1.-s,.42)*smoothstep(0.,.07,z-base);
+    h=dome*.88+.12*fold(vec2(y,z)+7.)*smoothstep(0.,.25,dome);
+  }
+  vec2 c=(vec2(y,z)-vec2(-.56,-.44))/vec2(.3,.19);                  // cerebellum
+  float cs=dot(c,c);
+  if(cs<1.)h=max(h,pow(1.-cs,.45)*(.62+.06*sin(z*150.+3.*sin(y*9.))));
+  float stem=abs(y+.2+.3*(z+.35))/.085;                              // brainstem
+  if(stem<1.&&z<-.3&&z>-1.02)h=max(h,sqrt(1.-stem*stem)*.5);
+  return h;
+}
+vec3 shade(float h,vec2 grad,float groove){
+  vec3 n=normalize(vec3(-grad,1.));
+  float lit=clamp(dot(n,normalize(vec3(-.4,.55,.75))),0.,1.);
+  float spec=pow(clamp(dot(reflect(-normalize(vec3(-.4,.55,.75)),n),vec3(0.,0.,1.)),0.,1.),18.);
+  vec3 col=vec3(.80,.79,.78)*(.3+.8*lit)*mix(.68,1.,groove)*(.55+.45*smoothstep(0.,.3,h))+.12*spec;
+  return col;
 }
 void main(){
-  vec2 P=(gl_FragCoord.xy-CEN)/SC;
-  P.x*=1.+.16*smoothstep(-.2,1.,P.y);              // a little narrower at the front
-  float side=P.x<0.?-1.:1.;
-  vec2 q=vec2(P.x-side*.39,P.y);
-  vec2 seed=vec2(side*20.,0.);
-  float hgt=surf(q,seed);
   vec3 col=vec3(.02,.024,.04);
-  if(hgt>0.){
-    float d=.004;
-    vec3 n=normalize(vec3(surf(q-vec2(d,0.),seed)-surf(q+vec2(d,0.),seed),surf(q-vec2(0.,d),seed)-surf(q+vec2(0.,d),seed),d*2.2));
-    float lit=clamp(dot(n,normalize(vec3(-.45,.5,.75))),0.,1.);
-    float rim=smoothstep(0.,.35,hgt);
-    col=vec3(.66,.67,.7)*(.34+.8*lit)*(.5+.5*rim);
+  float d=.006;
+  vec2 P=(gl_FragCoord.xy-C1)/S1;
+  float h=abs(P.x)<1.&&abs(P.y)<1.1?topH(P):-1.;
+  if(h>0.){
+    vec2 g=vec2(topH(P+vec2(d,0.))-topH(P-vec2(d,0.)),topH(P+vec2(0.,d))-topH(P-vec2(0.,d)))/(2.*d)*.22;
+    float side=P.x<0.?-1.:1.;
+    col=shade(h,g,smoothstep(.2,.55,fold(P+vec2(side*3.,0.))));
+  }
+  vec2 Q=(gl_FragCoord.xy-C2)/S2;Q.y-=.06;
+  float h2=abs(Q.x)<1.1&&abs(Q.y)<1.15?sideH(Q):-1.;
+  if(h2>0.){
+    vec2 g=vec2(sideH(Q+vec2(d,0.))-sideH(Q-vec2(d,0.)),sideH(Q+vec2(0.,d))-sideH(Q-vec2(0.,d)))/(2.*d)*.22;
+    col=shade(h2,g,Q.y>-.3?smoothstep(.2,.55,fold(vec2(-Q.x,Q.y)+7.)):1.);
   }
   o=vec4(col,1.);
 }`;
-let topProg;
+// A labyrinth of even-width ridges, grown the way such patterns form in nature: every
+// cell repeatedly moves toward its near neighbours and away from its wider surroundings.
+function foldTexture(N = 256) {
+  let u = new Float32Array(N * N).map(() => Math.random() * 2 - 1), tmp = new Float32Array(N * N);
+  const blur = (src, r) => {
+    const out = new Float32Array(N * N), k = 1 / (2 * r + 1);
+    for (let y = 0; y < N; y++) {  // horizontal, wrapping
+      let s = 0; for (let i = -r; i <= r; i++) s += src[y * N + ((i + N) % N)];
+      for (let x = 0; x < N; x++) { tmp[y * N + x] = s * k; s += src[y * N + ((x + r + 1) % N)] - src[y * N + ((x - r + N) % N)]; }
+    }
+    for (let x = 0; x < N; x++) {  // vertical, wrapping
+      let s = 0; for (let i = -r; i <= r; i++) s += tmp[((i + N) % N) * N + x];
+      for (let y = 0; y < N; y++) { out[y * N + x] = s * k; s += tmp[((y + r + 1) % N) * N + x] - tmp[((y - r + N) % N) * N + x]; }
+    }
+    return out;
+  };
+  for (let it = 0; it < 45; it++) {
+    const a = blur(u, 2), b = blur(u, 5);
+    let lo = 1e9, hi = -1e9;
+    for (let i = 0; i < u.length; i++) { u[i] += a[i] > b[i] ? .06 : -.06; lo = Math.min(lo, u[i]); hi = Math.max(hi, u[i]); }
+    for (let i = 0; i < u.length; i++) u[i] = (u[i] - lo) / (hi - lo) * 2 - 1;
+  }
+  u = blur(blur(u, 1), 1);
+  const px = new Uint8Array(N * N);
+  for (let i = 0; i < u.length; i++) px[i] = Math.max(0, Math.min(255, Math.round((u[i] * .75 + .5) * 255)));
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, N, N, 0, gl.RED, gl.UNSIGNED_BYTE, px);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  return t;
+}
+const LOBES = [['Prefrontal', '#f03b2e'], ['Motor strip', '#f5a623'], ['Parietal', '#3ecf4a'], ['Temporal', '#2f7df0'], ['Occipital', '#c39bdc']];
+function lobeOf(name) {
+  if (/^(PO|O)/.test(name)) return 4;
+  if (/^(T|TP)\d|^P[78]$/.test(name)) return 3;
+  if (/^(CP|P)/.test(name)) return 2;
+  if (/^(FC|C)/.test(name)) return 1;
+  return 0;
+}
+let topProg, foldTex, ring = { sig: '', angle: [] };
 // The caption sits just above the bottom panel, or at the screen edge when the panel is hidden.
 const infoY = () => $('panel').classList.contains('away') ? innerHeight - 16 : $('panel').getBoundingClientRect().top - 8;
 function easeBrain() {
@@ -896,47 +972,156 @@ function easeBrain() {
   for (let e = 0; e < BR.cur.length; e++) BR.cur[e] += (BR.target[e] - BR.cur[e]) * .05;
   for (let i = 0; i < BR.n; i++) BR.powerCur[i] = BR.power[i] < 0 ? -1 : Math.max(BR.powerCur[i], 0) + (BR.power[i] - Math.max(BR.powerCur[i], 0)) * .06;
 }
+// Ring order: left hemisphere down the left side from front to back, right hemisphere down the right.
+function ringLayout() {
+  if (ring.sig === BR.sig) return;
+  ring.sig = BR.sig; ring.angle = new Array(BR.n);
+  const L = [], Rr = []; let flip = false;
+  BR.pos.forEach((q, i) => { if (Math.abs(q[0]) < .02) { (flip ? Rr : L).push(i); flip = !flip; } else (q[0] < 0 ? L : Rr).push(i); });
+  const gap = .12;
+  for (const [list, sign] of [[L, -1], [Rr, 1]]) {
+    list.sort((a, b) => BR.pos[b][1] - BR.pos[a][1]);
+    list.forEach((i, k) => ring.angle[i] = -Math.PI / 2 + sign * (gap + (k + .5) / list.length * (Math.PI - 2 * gap)));
+  }
+}
+function bondColour(s) {  // weaker bonds cyan, strongest red
+  const u = Math.min(1, s * 1.15);
+  return `rgba(${Math.round(60 + 195 * u)},${Math.round(215 - 165 * u)},${Math.round(235 - 190 * u)},${.55 + .45 * s})`;
+}
+function drawNode(x, y, r, good, a) {
+  if (good) {  // soft halo, then a glossy sphere
+    lg.fillStyle = `rgba(255,70,50,${.16 + .2 * a})`; lg.beginPath(); lg.arc(x, y, r * 1.9, 0, 6.283); lg.fill();
+  }
+  const g2 = lg.createRadialGradient(x - r * .35, y - r * .4, r * .08, x, y, r);
+  if (good) { g2.addColorStop(0, '#ffe3dc'); g2.addColorStop(.4, '#ee2f22'); g2.addColorStop(1, '#7c0c06'); }
+  else { g2.addColorStop(0, '#9a9a9a'); g2.addColorStop(1, '#3a3a3a'); }
+  lg.fillStyle = g2; lg.beginPath(); lg.arc(x, y, r, 0, 6.283); lg.fill();
+}
 function drawNetwork() {
-  if (!topProg) topProg = program(VS_FULL, FS_TOP);
+  if (!topProg) { topProg = program(VS_FULL, FS_TOP); foldTex = foldTexture(); }
   easeBrain();
-  const w = innerWidth, h = innerHeight, top = 64, bottom = 140;
-  const sc = Math.min(w * .9 / 1.9, (h - top - bottom) / 2.2), cx = w / 2, cy = top + (h - top - bottom) / 2;
+  const w = innerWidth, h = innerHeight, top = 62, bottom = infoY() - 22, areaH = bottom - top;
+  const wl = w * .54, wr = w - wl;
+  const s1 = Math.min(wl * .9 / 1.7, areaH / 2.12), c1 = [wl / 2 + w * .01, top + areaH / 2];
+  const s2 = Math.min(wr * .88 / 2.15, areaH * .5 / 1.72), c2 = [wl + wr / 2, top + areaH * .25];
+  const rr = Math.min(wr * .3, areaH * .25 - 26), c3 = [wl + wr / 2 - wr * .08, top + areaH * .76];
   const p = topProg, uni = n => p.loc[n] !== undefined ? p.loc[n] : (p.loc[n] = gl.getUniformLocation(p, n)), k = W / w;
   gl.useProgram(p); gl.disable(gl.BLEND);
-  gl.uniform2f(uni('R'), W, H); gl.uniform2f(uni('CEN'), cx * k, H - cy * k); gl.uniform1f(uni('SC'), sc * k);
+  gl.uniform2f(uni('C1'), c1[0] * k, H - c1[1] * k); gl.uniform1f(uni('S1'), s1 * k);
+  gl.uniform2f(uni('C2'), c2[0] * k, H - c2[1] * k); gl.uniform1f(uni('S2'), s2 * k);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, foldTex); gl.uniform1i(uni('GYR'), 0);
   gl.bindVertexArray(emptyVao); gl.drawArrays(gl.TRIANGLES, 0, 3);
 
   const d = Math.min(devicePixelRatio || 1, 2);
   if (lab.width !== Math.floor(w * d) || lab.height !== Math.floor(h * d)) { lab.width = Math.floor(w * d); lab.height = Math.floor(h * d); }
   lg.setTransform(d, 0, 0, d, 0, 0); lg.clearRect(0, 0, w, h);
-  lg.fillStyle = 'rgba(232,232,240,.5)'; lg.font = '11px system-ui'; lg.textAlign = 'center';
-  lg.fillText('front', cx, cy - sc * 1.04); lg.fillText('L', cx - sc * .92, cy); lg.fillText('R', cx + sc * .92, cy);
-  if (!BR.info) { lg.fillStyle = 'rgba(232,232,240,.8)'; lg.font = '600 18px system-ui'; lg.fillText('Waiting for a headset with a known electrode map', w / 2, h - 150); return; }
-  // electrodes seen from above; the rim electrodes are pulled in slightly so they sit on the brain
-  const pt = BR.pos.map(q => [cx + q[0] / BR.scale[0] * .74 * sc, cy - q[1] / BR.scale[1] * .93 * sc]);
-  lg.lineCap = 'round';
-  BR.pairs.forEach(([i, j], e) => {
-    const s = BR.cur[e];
-    if (s < .02) return;
-    const u = Math.min(1, s * 1.15);  // weaker bonds cyan, strongest red
-    const col = `rgba(${Math.round(70 + 185 * u)},${Math.round(215 - 150 * u)},${Math.round(255 - 200 * u)},${.25 + .7 * s})`;
-    lg.strokeStyle = col; lg.shadowColor = col; lg.shadowBlur = 10; lg.lineWidth = .8 + 3.2 * s;
-    const mx = (pt[i][0] + pt[j][0]) / 2, my = (pt[i][1] + pt[j][1]) / 2;
-    lg.beginPath(); lg.moveTo(...pt[i]); lg.quadraticCurveTo(mx + (cx - mx) * .12, my + (cy - my) * .12, ...pt[j]); lg.stroke();
-  });
-  lg.shadowBlur = 0;
-  pt.forEach(([x, y], i) => {
-    const good = BR.good[i], a = good ? Math.max(BR.powerCur[i], 0) : 0, r = 4.5 + 10 * a;
-    const g2 = lg.createRadialGradient(x - r * .35, y - r * .35, r * .1, x, y, r);
-    if (good) { g2.addColorStop(0, '#ffd9cf'); g2.addColorStop(.45, `hsl(${8 + 28 * a},90%,${52 + 8 * a}%)`); g2.addColorStop(1, '#7a1408'); }
-    else { g2.addColorStop(0, '#888'); g2.addColorStop(1, '#333'); }
-    lg.fillStyle = g2; lg.beginPath(); lg.arc(x, y, r, 0, 6.283); lg.fill();
-    lg.fillStyle = 'rgba(255,255,255,.9)'; lg.font = '10px system-ui'; lg.textAlign = 'center';
-    lg.shadowColor = '#000'; lg.shadowBlur = 4; lg.fillText(BR.labels[i], x, y + r + 11); lg.shadowBlur = 0;
-  });
+  lg.shadowBlur = 0; lg.lineCap = 'round'; lg.textAlign = 'center';
+  lg.fillStyle = 'rgba(232,232,240,.5)'; lg.font = '11px system-ui';
+  lg.fillText('front', c1[0], c1[1] - s1 * 1.02); lg.fillText('L', c1[0] - s1 * .86, c1[1]); lg.fillText('R', c1[0] + s1 * .86, c1[1]);
+  lg.fillText('front', c2[0] - s2 * 1.08, c2[1]);
+  if (!BR.info) {
+    lg.fillStyle = 'rgba(232,232,240,.85)'; lg.font = '600 18px system-ui';
+    lg.fillText(simMode !== 'off' ? 'Starting the simulated headset…' : 'Waiting for a headset with a known electrode map', w / 2, infoY() - 6);
+    return;
+  }
+  ringLayout();
+  const unit = BR.pos.map(q => [q[0] / BR.scale[0], q[1] / BR.scale[1], q[2] / BR.scale[2]]);
+  const views = [
+    { pts: unit.map(q => [c1[0] + q[0] * .72 * s1, c1[1] - q[1] * .93 * s1]), show: unit.map(() => true), r: 1, label: s1 > 150 },
+    { pts: unit.map(q => [c2[0] - q[1] * .93 * s2, c2[1] - (q[2] * .7 + .08) * s2]), show: unit.map(q => q[0] < .2), r: .8, label: false },
+    { pts: ring.angle.map(a => [c3[0] + Math.cos(a) * rr * .86, c3[1] + Math.sin(a) * rr * .86]), show: unit.map(() => true), r: .42, ring: true },
+  ];
+  // coloured lobe arcs around the ring, with a legend
+  const seg = Math.PI / Math.max(1, BR.n / 2) * .46;
+  lg.lineCap = 'butt'; lg.lineWidth = Math.max(4, rr * .07);
+  ring.angle.forEach((a, i) => { lg.strokeStyle = LOBES[lobeOf(BR.labels[i])][1]; lg.beginPath(); lg.arc(c3[0], c3[1], rr, a - seg, a + seg); lg.stroke(); });
+  lg.lineCap = 'round'; lg.textAlign = 'left'; lg.font = '600 11px system-ui';
+  LOBES.forEach(([name, col], i) => { lg.fillStyle = col; lg.fillText(name, c3[0] + rr + 18, c3[1] - 30 + i * 16); });
+  for (const v of views) {
+    BR.pairs.forEach(([i, j], e) => {
+      const s = BR.cur[e];
+      if (s < .02 || !v.show[i] || !v.show[j]) return;
+      lg.strokeStyle = bondColour(s); lg.lineWidth = (1.3 + 3 * s) * (v.ring ? .6 : 1);
+      lg.beginPath(); lg.moveTo(...v.pts[i]);
+      if (v.ring) lg.quadraticCurveTo(c3[0] + (v.pts[i][0] + v.pts[j][0] - 2 * c3[0]) * .12, c3[1] + (v.pts[i][1] + v.pts[j][1] - 2 * c3[1]) * .12, ...v.pts[j]);
+      else lg.lineTo(...v.pts[j]);
+      lg.stroke();
+    });
+    v.pts.forEach(([x, y], i) => {
+      if (!v.show[i]) return;
+      const good = BR.good[i], a = good ? Math.max(BR.powerCur[i], 0) : 0;
+      if (v.ring) { lg.fillStyle = good ? LOBES[lobeOf(BR.labels[i])][1] : '#555'; lg.beginPath(); lg.arc(x, y, 2 + 2.5 * a, 0, 6.283); lg.fill(); return; }
+      const r = (4 + 8 * a) * v.r * Math.min(1.3, Math.max(.7, s1 / 260));
+      drawNode(x, y, r, good, a);
+      if (v.label) {
+        lg.fillStyle = 'rgba(255,255,255,.92)'; lg.font = '10px system-ui'; lg.textAlign = 'center';
+        lg.shadowColor = '#000'; lg.shadowBlur = 4; lg.fillText(BR.labels[i], x, y + r + 11); lg.shadowBlur = 0;
+      }
+    });
+  }
   const nGood = BR.good.filter(Boolean).length;
   lg.textAlign = 'left'; lg.font = '12px system-ui'; lg.fillStyle = 'rgba(232,232,240,.6)';
   lg.fillText(`${BR.info.headset} · ${nGood}/${BR.n} electrodes clean · lines: ${BR.info.band} ${BR.info.measure === 'lag' ? 'lagged locking' : 'phase locking'} · node size: ${BR.info.power_band} strength`, 16, infoY());
+}
+
+// ---- Raw signal: every channel of one headset as a scrolling trace ----
+const rawState = { view: null, filtered: true, headset: null, names: [] };
+function sendRaw() {
+  const on = modes.length && !!modes[mode].raw;
+  send({ type: 'raw', on, filtered: rawState.filtered, headset: rawState.headset });
+}
+function drawRaw() {
+  const d = Math.min(devicePixelRatio || 1, 2), w = innerWidth, h = innerHeight;
+  if (oc.width !== Math.floor(w * d) || oc.height !== Math.floor(h * d)) { oc.width = Math.floor(w * d); oc.height = Math.floor(h * d); }
+  og.setTransform(d, 0, 0, d, 0, 0);
+  og.fillStyle = '#05060a'; og.fillRect(0, 0, w, h);
+  og.textBaseline = 'middle';
+  const v = rawState.view;
+  if (!v) {
+    og.fillStyle = '#e8e8f0'; og.font = '600 22px system-ui'; og.textAlign = 'center';
+    og.fillText('Waiting for a signal', w / 2, h / 2);
+    return;
+  }
+  const n = v.data.length, L = 112, Rr = w - 24, top = 84, bottom = $('panel').getBoundingClientRect().top - 34;
+  const rowH = (bottom - top) / n;
+  // Each row gets its own scale, snapped to a round number, because channels can differ
+  // a hundredfold. The span ignores a channel's most extreme 4% of points, so a brief
+  // spike is clipped instead of flattening the rest.
+  const steps = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 50000, 200000, 1000000];
+  const ranges = v.data.map(ch => {
+    const s = Float32Array.from(ch).sort(), span = s[Math.floor(s.length * .98)] - s[Math.floor(s.length * .02)];
+    return steps.find(x => x >= span * 1.6) || steps[steps.length - 1];  // microvolts across the row
+  });
+  const fmt = r => r >= 1000 ? r / 1000 + ' mV' : r + ' µV';
+  og.lineJoin = 'round';
+  // time grid, one line per second
+  const secs = v.seconds;
+  og.strokeStyle = 'rgba(255,255,255,.07)'; og.lineWidth = 1; og.fillStyle = 'rgba(232,232,240,.45)'; og.font = '11px system-ui'; og.textAlign = 'center';
+  for (let s = 0; s <= secs; s++) {
+    const x = L + (Rr - L) * s / secs;
+    og.beginPath(); og.moveTo(x, top); og.lineTo(x, bottom); og.stroke();
+    og.fillText(s === secs ? 'now' : `-${secs - s} s`, x, bottom + 12);
+  }
+  v.data.forEach((ch, i) => {
+    const y0 = top + rowH * (i + .5), good = v.good[i], hue = (i * 360 / Math.max(n, 6) + 190) % 360;
+    og.save(); og.beginPath(); og.rect(L, top + rowH * i, Rr - L, rowH); og.clip();  // keep big swings inside their own row
+    og.strokeStyle = good ? `hsl(${hue},85%,66%)` : 'rgba(255,110,110,.75)'; og.lineWidth = n > 12 ? 1 : 1.4;
+    og.beginPath();
+    for (let k = 0; k < ch.length; k++) {
+      const x = L + (Rr - L) * k / (ch.length - 1), y = y0 - ch[k] / ranges[i] * rowH * .9;
+      k ? og.lineTo(x, y) : og.moveTo(x, y);
+    }
+    og.stroke(); og.restore();
+    og.textAlign = 'right'; og.font = (n > 16 ? '10px' : '600 13px') + ' system-ui';
+    og.fillStyle = good ? '#e8e8f0' : 'rgba(255,110,110,.95)';
+    og.fillText(v.labels[i], L - 12, y0);
+    if (n <= 16) {
+      og.font = '10px system-ui'; og.fillStyle = 'rgba(232,232,240,.45)';
+      og.fillText(v.railed[i] ? 'no contact' : (good ? '' : 'noisy · ') + 'row = ' + fmt(ranges[i]), L - 12, y0 + 14);
+    }
+  });
+  og.textAlign = 'left'; og.font = '12px system-ui'; og.fillStyle = 'rgba(232,232,240,.6)';
+  og.fillText(`${v.headset} · ${v.fs.toFixed(0)} samples per second · ${v.filtered ? 'filtered to 1–45 Hz, mains hum removed' : 'unfiltered'}`, L, top - 18);
 }
 
 // ---- UI ----
@@ -950,7 +1135,7 @@ function setMode(i) {
   for (const k in hud) hud[k].textContent = '';
   modes.forEach((m, j) => { m.btn.classList.toggle('on', j === mode); m.btn.hidden = single && !!m.pair; });
   oc.style.display = modes[mode].overlay ? 'block' : 'none';
-  $('testBtn').hidden = !modes[mode].overlay;
+  $('testBtn').hidden = !modes[mode].test;
   updateControls();
 }
 function fullscreen() {
@@ -991,6 +1176,8 @@ $('simBtn').onclick = () => openMenu($('simBtn'), [
   { label: 'Random: drifts by itself', on: simMode === 'random', pick: () => setSimMode('random') },
   { label: 'Cursor: left-right and up-down', on: simMode === 'cursor', pick: () => setSimMode('cursor') },
 ]);
+$('rawFilter').onclick = () => { rawState.filtered = !rawState.filtered; $('rawFilter').textContent = 'Filter: ' + (rawState.filtered ? 'On' : 'Off'); $('rawFilter').classList.toggle('on', !rawState.filtered); sendRaw(); };
+$('rawHead').onclick = () => openMenu($('rawHead'), rawState.names.map(nm => ({ label: nm, on: nm === (rawState.view && rawState.view.headset), pick: () => { rawState.headset = nm; sendRaw(); } })));
 $('barsBtn').onclick = () => { barsOn.checked = !barsOn.checked; toggleBars(); };
 
 // In full screen the top bar and bottom panel show only while the cursor is near them.

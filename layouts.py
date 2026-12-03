@@ -47,3 +47,28 @@ LAYOUTS = {
                "CP6 CP2 CP1 CP5 FC1 FC5 AF3 PO3".split(),
                "P7 P4 Pz P3 P8 O1 O2 Oz PO4 PO3".split()),
 }
+
+
+# Which electrodes the single-trace markers prefer, first match wins.
+_MARKER_SETS = [["TP9", "TP10"], "P7 P4 Pz P3 P8 O1 O2 Oz PO4 PO3".split()]
+
+
+def layout_from_labels(labels):
+    """Build a layout from the channel names a stream publishes about itself.
+    Names may carry a prefix such as "EEG_". Channels that are not known scalp
+    electrodes (auxiliary inputs, for instance) are left out. Returns
+    (indices of the channels to keep, Layout), or None if fewer than two are known."""
+    keep, names = [], []
+    for i, label in enumerate(labels):
+        name = label.split("_")[-1].strip()
+        match = next((k for k in _ANGLES if k.lower() == name.lower()), None)
+        if match and match not in names:
+            keep.append(i)
+            names.append(match)
+    if len(names) < 2:
+        return None
+    for wanted in _MARKER_SETS:
+        have = [n for n in wanted if n in names]
+        if len(have) >= 2:
+            return keep, Layout(names, have)
+    return keep, Layout(names, names)

@@ -19,9 +19,9 @@ from pathlib import Path
 import numpy as np
 import pylsl
 from aiohttp import WSMsgType, web
-from scipy.signal import butter, hilbert, sosfiltfilt, welch
+from scipy.signal import butter, hilbert, iirnotch, sosfiltfilt, tf2sos, welch
 
-from layouts import LAYOUTS
+from layouts import LAYOUTS, layout_from_labels
 
 FS = 256               # shared rate that synchrony is computed at
 KEEP_SECONDS = 10      # history kept per headset
@@ -43,6 +43,16 @@ MIN_SD, MAX_SD = 0.5, 75.0  # microvolts in that band; outside this a channel is
 CONN_SECONDS = 3       # window for electrode-to-electrode synchrony
 CONN_DEFAULT = ("alpha", "alpha", "plv")  # band for bonds, band for electrode strength, measure
 PAD_SECONDS = 2        # extra history filtered along with each window, so filter edges fall outside it
+
+def clean_filter(fs):
+    """The filter every channel passes through first: keep 1-45 Hz, and cut mains hum
+    (50 and 60 Hz) sharply, since a loose electrode picks up a lot of it."""
+    parts = [butter(4, EEG_BAND, "bandpass", fs=fs, output="sos")]
+    for mains in (50.0, 60.0):
+        if mains < fs / 2 - 1:
+            parts.append(tf2sos(*iirnotch(mains, 12.0, fs=fs)))
+    return np.vstack(parts)
+
 
 def level(value, lo, hi):
     return float(min(max((value - lo) / (hi - lo), 0.0), 1.0))
@@ -67,17 +77,35 @@ class Headset:
         self.inlet = pylsl.StreamInlet(info, max_buflen=10, processing_flags=pylsl.proc_ALL)
         nch = info.channel_count()
         self.fs = info.nominal_srate() or float(FS)
-        self.sos = butter(2, EEG_BAND, "bandpass", fs=self.fs, output="sos")
-        self.layout = LAYOUTS.get(nch)  # None for a headset we have no electrode map for
-        self.cols = self.layout.marker_cols if self.layout else list(range(nch))
-        self.buf = np.zeros((0, nch))  # every channel; the markers use only self.cols
+        self.sos = clean_filter(self.fs)
+        # Prefer the channel names the stream publishes about itself; fall back to a
+        # known layout for that channel count. self.keep = stream channels we store.
+        named = layout_from_labels(self.stream_labels(nch))
+        if named:
+            self.keep, self.layout = named
+        else:
+            self.keep, self.layout = list(range(nch)), LAYOUTS.get(nch)  # None: no electrode map
+        self.cols = self.layout.marker_cols if self.layout else list(range(len(self.keep)))
+        self.buf = np.zeros((0, len(self.keep)))  # kept channels; the markers use only self.cols
         self.ts = np.zeros(0)
+        self.fallback = False
         self.good = 0  # how many of the chosen channels currently carry a usable signal
         self.last_seen = time.time()
         self.smooth = None
         self.check_smooth = None
         self.band_sos = {}
         self.cal = None  # after calibration: {marker: (baseline mean, baseline sd)}
+
+    def stream_labels(self, nch):
+        try:
+            ch = self.inlet.info(timeout=3.0).desc().child("channels").child("channel")
+            labels = []
+            while not ch.empty() and len(labels) < nch:
+                labels.append(ch.child_value("label"))
+                ch = ch.next_sibling()
+            return labels if len(labels) == nch else []
+        except Exception:
+            return []
 
     def n(self, seconds):
         return int(round(seconds * self.fs))
@@ -90,15 +118,19 @@ class Headset:
         n = self.n(seconds)
         if len(self.buf) < n + self.n(PAD_SECONDS):
             return None
-        w = self.buf[-(n + self.n(PAD_SECONDS)):, self.cols]
+        w = self.buf[-(n + self.n(PAD_SECONDS)):]
         railed = np.abs(w).max(axis=0) >= RAIL
         w = sosfiltfilt(self.sos, w - w.mean(axis=0), axis=0)[-n:]
         sd = w.std(axis=0)
         ok = ~railed & (sd > MIN_SD) & (sd < MAX_SD)
-        self.good = int(ok.sum())
-        if not self.good:
+        pick = np.zeros(len(ok), bool)
+        pick[self.cols] = True
+        self.good = int((ok & pick).sum())
+        self.fallback = self.good == 0 and bool(ok.any())  # preferred channels unusable: use the others
+        use = ok if self.fallback else ok & pick
+        if not use.any():
             return None
-        return w[:, ok].mean(axis=1)
+        return w[:, use].mean(axis=1)
 
     def check(self):
         """Fast, uncalibrated readings for the Signal check screen: alpha and muscle
@@ -130,12 +162,12 @@ class Headset:
         with a time lag, which ignores the instant smearing of one source across
         neighbouring electrodes."""
         n = self.n(CONN_SECONDS)
-        if not self.layout or len(self.buf) < n + 2 * self.n(PAD_SECONDS):
+        pad = self.n(1)
+        if not self.layout or len(self.buf) < n + 2 * pad:
             return None
-        w = self.buf[-(n + 2 * self.n(PAD_SECONDS)):]
+        w = self.buf[-(n + 2 * pad):]
         railed = np.abs(w).max(axis=0) >= RAIL
         w = w - w.mean(axis=0)
-        pad = self.n(PAD_SECONDS)
         sd = sosfiltfilt(self.sos, w, axis=0)[pad:-pad].std(axis=0)
         ok = ~railed & (sd > MIN_SD) & (sd < MAX_SD)
         nch = w.shape[1]
@@ -169,6 +201,24 @@ class Headset:
         out["power"] = rel.round(3).tolist()
         return out
 
+    def traces(self, filtered, seconds=5):
+        """Every kept channel over the last few seconds, for the Raw signal screen.
+        Thinned to about 128 points per second, which is plenty for a screen."""
+        n, pad, edge = self.n(seconds), self.n(PAD_SECONDS), self.n(0.25)
+        if len(self.buf) < n + pad + edge:
+            return None
+        w = self.buf[-(n + pad + edge):]
+        railed = np.abs(w).max(axis=0) >= RAIL
+        clean = sosfiltfilt(self.sos, w - w.mean(axis=0), axis=0)[-(n + edge):-edge]
+        sd = clean.std(axis=0)
+        show = clean if filtered else w[-n:] - np.median(w[-n:], axis=0)
+        step = max(1, round(self.fs / 128))
+        names = self.layout.names if self.layout else [f"ch {i + 1}" for i in range(w.shape[1])]
+        return {"headset": self.name, "labels": names, "fs": self.fs, "seconds": seconds, "filtered": filtered,
+                "data": [np.round(show[::step, i], 1).tolist() for i in range(w.shape[1])],
+                "sd": np.round(sd, 1).tolist(), "railed": railed.tolist(),
+                "good": (~railed & (sd > MIN_SD) & (sd < MAX_SD)).tolist()}
+
     def levels(self, raw):
         """Raw marker values -> 0..1. Calibrated: the person's own baseline sits at
         0.5 and +/-2.5 standard deviations span the full range. Otherwise fixed ranges."""
@@ -186,7 +236,7 @@ class Headset:
         chunk, ts = self.inlet.pull_chunk(timeout=0.0, max_samples=self.n(4))
         if ts:
             keep = self.n(KEEP_SECONDS)
-            self.buf = np.concatenate([self.buf, np.asarray(chunk)])[-keep:]
+            self.buf = np.concatenate([self.buf, np.asarray(chunk)[:, self.keep]])[-keep:]
             self.ts = np.concatenate([self.ts, ts])[-keep:]
             self.last_seen = time.time()
 
@@ -212,6 +262,16 @@ class Headset:
             self.inlet.close_stream()
         except Exception:
             pass
+
+
+def open_headset(info):
+    """Connect to a stream, giving up after a few seconds. Returns None on failure."""
+    try:
+        headset = Headset(info)
+        headset.inlet.open_stream(timeout=3.0)
+        return headset
+    except Exception:
+        return None
 
 
 def synchrony(headsets):
@@ -251,6 +311,21 @@ class Hub:
         self.ticks = 0
         self.fake = None       # fake 32-channel headset, started by --sim-enobio or a page's Simulate control
         self.fake_owned = False
+        self.raw_pages = {}    # pages showing the Raw signal screen: page -> (headset name or None, filtered)
+        self.sim_pages = set() # open pages that have Simulate switched on
+        self.stale = {}        # streams that are advertised but did not answer: key -> (name, retry time)
+        self.look_now = None   # set to make discovery look for new streams straight away
+
+    def sync_fake(self):
+        if self.sim_pages and self.fake is None:
+            from muse_sim import EnobioSim
+            self.fake = EnobioSim().start()
+            self.fake_owned = True
+            if self.look_now:
+                self.look_now.set()
+        elif not self.sim_pages and self.fake is not None and self.fake_owned:
+            self.fake.stop()
+            self.fake = None
 
     def start_calibration(self, seconds):
         seconds = min(max(float(seconds), 5.0), 300.0)
@@ -279,17 +354,32 @@ class Hub:
 
     async def discover(self):
         loop = asyncio.get_running_loop()
+        self.look_now = asyncio.Event()
         while True:
             try:
                 infos = await loop.run_in_executor(None, lambda: pylsl.resolve_streams(1.0))
+                now = time.time()
+                self.stale = {k: v for k, v in self.stale.items() if v[1] > now}
                 for info in infos:
                     key = info.source_id() or info.uid()
-                    if info.type() == "EEG" and key not in self.headsets:
-                        self.headsets[key] = Headset(info)
-                        print(f"+ headset connected: {info.name()}")
+                    if info.type() != "EEG" or key in self.headsets or key in self.stale:
+                        continue
+                    # Opening happens off the main loop with a time limit: a stream can stay
+                    # advertised after its sender has stopped answering, and would hang us.
+                    headset = await loop.run_in_executor(None, open_headset, info)
+                    if headset:
+                        self.headsets[key] = headset
+                        print(f"+ headset connected: {info.name()}", flush=True)
+                    else:
+                        self.stale[key] = (info.name(), now + 20)  # try again in 20 s
+                        print(f"! {info.name()} is advertised but not answering", flush=True)
             except Exception as e:  # keep looking even if one lookup fails
                 print("discovery error:", e)
-            await asyncio.sleep(3)
+            self.look_now.clear()
+            try:
+                await asyncio.wait_for(self.look_now.wait(), 3)
+            except asyncio.TimeoutError:
+                pass
 
     def snapshot(self):
         now = time.time()
@@ -309,7 +399,7 @@ class Hub:
                 "name": h.name,
                 "ready": raw is not None,
                 "calibrated": h.cal is not None,
-                "good": h.good, "channels": len(h.cols), "fs": h.fs,
+                "good": h.good, "channels": len(h.cols), "fs": h.fs, "fallback": h.fallback,
                 "check": h.check(),
                 "raw": raw or {},
                 "levels": h.levels(raw),
@@ -333,7 +423,8 @@ class Hub:
                 if c:
                     c["headset"] = mapped[0].name
                 self.conn[opts] = c
-        out = {"players": players, "pairs": pairs, "sync_level": sync_level, "sim": None, "calibration": cal_state}
+        out = {"players": players, "pairs": pairs, "sync_level": sync_level, "sim": None, "calibration": cal_state,
+               "stale": sorted(name for name, _ in self.stale.values())}
         if self.sim:
             out["sim"] = {"alpha": [float(a) for a in self.sim.alpha], "coupling": float(self.sim.coupling),
                           "auto": self.sim.auto}
@@ -346,10 +437,16 @@ class Hub:
                 cache = {}
                 for ws in list(self.clients):
                     opts = self.conn_opts.get(ws, CONN_DEFAULT)
-                    if opts not in cache:
-                        cache[opts] = json.dumps({**base, "conn": self.conn.get(opts)})
+                    want = self.raw_pages.get(ws)
+                    if (opts, want) not in cache:
+                        msg = {**base, "conn": self.conn.get(opts)}
+                        if want:  # the traces are bulky, so only pages on that screen get them
+                            ordered = sorted(self.headsets.values(), key=lambda h: h.name)
+                            pick = next((h for h in ordered if h.name == want[0]), ordered[0] if ordered else None)
+                            msg["rawview"] = pick.traces(want[1]) if pick else None
+                        cache[(opts, want)] = json.dumps(msg)
                     try:
-                        await ws.send_str(cache[opts])
+                        await ws.send_str(cache[(opts, want)])
                     except Exception:
                         self.clients.discard(ws)
             except Exception as e:
@@ -373,16 +470,17 @@ class Hub:
                         if d.get(key) in allowed:
                             cur[key] = d[key]
                     self.conn_opts[ws] = (cur["band"], cur["power_band"], cur["measure"])
+                elif d.get("type") == "raw":
+                    if d.get("on"):
+                        self.raw_pages[ws] = (d.get("headset"), bool(d.get("filtered", True)))
+                    else:
+                        self.raw_pages.pop(ws, None)
                 elif d.get("type") == "simulate":
-                    # A page's Simulate control: run a fake 32-channel headset while it is on.
-                    if d.get("on") and self.fake is None:
-                        from muse_sim import EnobioSim
-                        self.fake = EnobioSim().start()
-                        self.fake_owned = True
-                    elif not d.get("on") and self.fake is not None and self.fake_owned:
-                        self.fake.stop()
-                        self.fake = None
-                    if self.fake is not None:
+                    # A page's Simulate control. The fake 32-channel headset runs for as
+                    # long as at least one open page has Simulate switched on.
+                    (self.sim_pages.add if d.get("on") else self.sim_pages.discard)(ws)
+                    self.sync_fake()
+                    if d.get("on") and self.fake is not None:
                         drive = d.get("drive")
                         self.fake.drive = (float(drive[0]), float(drive[1])) if drive else None
                 elif d.get("type") == "save_test":
@@ -405,6 +503,9 @@ class Hub:
         finally:
             self.clients.discard(ws)
             self.conn_opts.pop(ws, None)
+            self.sim_pages.discard(ws)
+            self.raw_pages.pop(ws, None)
+            self.sync_fake()
         return ws
 
     async def index(self, request):
