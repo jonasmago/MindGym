@@ -1,60 +1,138 @@
 # Mind Gym
 
-Live brain-signal games. Headsets stream over LSL into one hub, which computes
-markers and synchrony and serves the visuals to any browser.
+Live brain-signal games and visuals. EEG headsets stream over
+[LSL](https://labstreaminglayer.org) into one local hub, which computes markers
+and synchrony and serves the visuals to any browser on the network.
 
-## Start (Mac)
+Supported so far: **Neuroelectrics Enobio 32** and **Muse S Athena**, several at
+once, plus a built-in simulator so you can run everything with no hardware.
 
-Double-click `start.command`. The first run installs what it needs (requires
-Python 3.10+), then opens the visuals with two fake Muse headsets.
+Developed and tested on macOS (Apple silicon). The Python code is not
+Mac-specific, but the `.command` launchers are, and nothing has been tried on
+Windows or Linux.
 
-Or from a terminal:
+## Quick start (no hardware needed)
 
-    python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-    .venv/bin/python hub.py --sim 2 --open
+Requires Python 3.10 or newer.
 
-Other devices on the same WiFi can open the address the hub prints.
+    git clone https://github.com/jonasmago/MindGym.git
+    cd MindGym
+    python3 -m venv .venv
+    .venv/bin/pip install -r requirements.txt
+    .venv/bin/python hub.py --open
 
-## Pieces
+On a Mac you can double-click `start.command` instead; it does the same and
+installs on first run.
 
-- `hub.py`  finds every LSL EEG stream, computes band powers, complexity (LZC),
-  synchrony between headsets and between the electrodes of one headset, and
-  serves the page.
-- `layouts.py`  electrode names, 3D positions and marker channels per device.
-- `muse_sim.py`  fake headsets for working without hardware: Muses
-  (`--sim N`) and a 32-channel Enobio (`--sim-enobio`).
-- `index.html`  the visuals (WebGL): galaxy, aurora, tug of war, synchrony,
-  brain, network, signal check, kaleidoscope. Number keys switch visual, F toggles full
-  screen, M toggles the metric bars.
+The page opens at <http://localhost:8765>. With no headset it says "Waiting for
+headsets": set **Simulate** (bottom panel) to *Random* or *Cursor* to see
+everything working. Other devices on the same WiFi can open the address the hub
+prints in the terminal.
 
-The **Brain** visual draws a fibre-tract brain with the electrodes on it. Bright
-bonds are synchrony between electrode pairs in the chosen band (the 45 strongest),
-and electrodes glow with band strength. **Network** shows the same thing from
-above: a grey brain, one node per electrode, lines between synchronised pairs.
-The brain shapes and background fibres are drawn for looks, not taken from a scan.
+## Connecting a Neuroelectrics Enobio
 
-**Simulate** (bottom panel) works without any headset: Random drifts by itself,
-Cursor lets the pointer drive the two levels. While it is on, the hub runs a fake
-32-channel headset so Brain and Network have data.
+1. Install **NIC2** from the
+   [Neuroelectrics software page](https://www.neuroelectrics.com/products/research/software)
+   and connect the headset (USB is the simplest).
+2. In NIC2, create a protocol once: *Add new protocol*, electrode array
+   *Standard Array 32*, one step of any duration, then *Finish and save*.
+3. Open that protocol's **Settings** and switch **LSL Server** on. LSL is off by
+   default since NIC 2.1.0. Any outlet name works.
+4. *Load protocol*. NIC2 now publishes the EEG as an LSL stream and the hub
+   picks it up within a few seconds.
 
-## Using real headsets
+Notes:
 
-Run `python hub.py` without `--sim`. The hub picks up every LSL stream of type
-`EEG` on the network, at whatever sampling rate it has. Odd-numbered headsets
-form team A, even-numbered team B.
+- The hub assumes NIC2's channel order for the standard 32 array. If you move
+  electrodes to other positions, update the 32-channel entry in `layouts.py`.
+- NIC2 2.1.4.4 on macOS is an Intel build that runs under Rosetta.
+- If NIC2 loses the device, its stream stays advertised but stops answering.
+  The hub reports it as "not answering" and retries; reconnect in NIC2.
 
-- **Muse**: start a tool that publishes it over LSL (for example muse-lsl or
-  BlueMuse). The hub uses the two behind-the-ear channels.
-- **Neuroelectrics Enobio 32**: in NIC2, connect the device, load the `MindGym`
-  protocol (LSL Server on, outlet name `Enobio32`). The hub uses the ten
-  posterior channels of the standard 32 array and skips any that are saturated
-  or too noisy.
+## Connecting a Muse S Athena
 
-Channel choices per device live in `LAYOUTS` at the top of `hub.py`.
+The Muse is bridged to LSL by
+[OpenMuse](https://github.com/DominiqueMakowski/OpenMuse), which needs
+**Python 3.12 or newer**. It lives in its own environment, `.venv-muse`, so it
+does not disturb the hub's:
 
-## Known gaps
+    python3.12 -m venv .venv-muse
+    .venv-muse/bin/pip install https://github.com/DominiqueMakowski/OpenMuse/archive/refs/heads/main.zip
 
-- Calibration (the Calibrate button, 30 s) is per headset and is lost when the
-  hub restarts or a headset reconnects. Uncalibrated headsets use fixed ranges.
-- The complexity marker barely responds to the simulator and needs tuning on real data.
-- Not yet tested with a real Muse, or with the Enobio cap on a head.
+(No Python 3.12? `pip install uv && uv venv --python 3.12 .venv-muse` fetches one.)
+
+Then, with the headset on and the Muse phone app closed:
+
+    ./start_muse.command
+
+It searches for 10 seconds and starts streaming. Run it from a normal terminal
+(or double-click it): macOS ties Bluetooth permission to the launching app, and
+asks the first time. To skip the search, pass the address:
+`./start_muse.command <address>`. Several addresses stream several headbands.
+
+The hub reads the channel names from the stream, keeps TP9, AF7, AF8 and TP10,
+and ignores the four auxiliary inputs.
+
+## Using it
+
+Top bar: the views. Hover a button for a description. Number keys switch view,
+**F** is full screen (controls hide until the cursor is near them), **M** toggles
+the metric bars.
+
+| View | What it shows |
+|---|---|
+| Galaxy, Aurora, Kaleidoscope | Ambient visuals driven by the chosen marker |
+| Tug of war | The side holding the higher marker pulls the orb. Has an orb-speed slider and a reset button |
+| Synchrony | Two headsets: phase locking between them |
+| Brain | 3D fibre-tract brain; bright bonds are synchrony between electrode pairs |
+| Network | The same bonds on a brain from above, from the side, and on a ring grouped by lobe |
+| Raw signal | Every channel of one headset as a live trace |
+| Signal check | Raw alpha and muscle readings, plus a guided 45-second test (eyes open, closed, clench, relax) saved to `recordings/` |
+
+Bottom panel:
+
+- **Marker**: alpha, theta, beta, delta or gamma power, or complexity (LZC).
+- **Calibrate**: a 30-second resting baseline. Each headset is then scored
+  against its own baseline (resting level = 0.5), which is what makes different
+  devices and different people comparable. Do this before Tug of war.
+- **Simulate**: run without hardware.
+- **Metric bars**: every marker's current level, for understanding the visuals.
+
+With one headset the app is in single-player mode: a second marker stands in
+for the second player, and Tug of war is you against your own baseline. With
+two or more, headsets are sorted by name and alternate between side A and
+side B.
+
+You can link straight to a view, for example
+<http://localhost:8765/#tug-of-war>.
+
+## How it works
+
+- `hub.py`  discovers every LSL stream of type `EEG`, at any sampling rate.
+  Each channel is band-limited to 1-45 Hz with 50/60 Hz notches; saturated,
+  flat or noisy channels are dropped. It computes band powers, LZC, phase
+  locking between headsets on a shared LSL clock, and phase locking between
+  the electrodes of one headset, then pushes results to the page over a
+  websocket ten times a second.
+- `layouts.py`  electrode names, approximate 3D positions, and which channels
+  the markers use per device (Enobio: ten posterior sites; Muse: TP9 and TP10).
+- `muse_sim.py`  fake headsets: Muses (`hub.py --sim N`) and a 32-channel
+  Enobio (`hub.py --sim-enobio`, or the Simulate control).
+- `index.html`  the whole front end in one file (WebGL2 and canvas, no build step).
+
+Adding a device: if its LSL stream labels its channels with standard 10-10
+names, it works as is. Otherwise add an entry to `LAYOUTS` in `layouts.py`,
+keyed by channel count.
+
+## Limitations
+
+- Calibration is kept in memory: it is lost when the hub restarts or a headset
+  reconnects.
+- Synchrony between Bluetooth headsets is trustworthy for slow rhythms only;
+  the unknown per-device delay shifts the phase angle but not the locking
+  score. See the comments in `hub.py`.
+- The brain shapes and background fibres in Brain and Network are drawn for
+  looks, not taken from a scan, and bond curves are not anatomical pathways.
+- The quality thresholds were tuned on one Enobio with dry electrodes and one
+  Muse. Expect to adjust `MIN_SD`, `MAX_SD` and the marker `RANGES` in `hub.py`.
+- LZC is an uncalibrated placeholder.

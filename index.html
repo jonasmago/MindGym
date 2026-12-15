@@ -86,14 +86,16 @@
   <button id="calBtn">Calibrate</button>
   <button id="calReset" hidden>Clear calibration</button>
   <button id="testBtn" hidden>Run 45 s test</button>
+  <label id="tugSpeed" hidden><span class="lbl">Orb speed</span><input type="range" id="tugSlider" min="0" max="1" step="0.01" value="0.3"></label>
+  <button id="tugReset" hidden>Reset game</button>
   <button id="rawFilter" hidden>Filter: On</button>
   <button id="rawHead" hidden>Headset ▾</button>
   <button id="simBtn">Simulate: Off ▾</button>
   <input type="checkbox" id="barsOn" hidden>
   <button id="barsBtn">Metric bars</button>
   <span id="simctl" style="display:contents"></span>
-  <span class="tag" id="status" style="margin-left:auto">Connecting</span>
-  <span class="tag" id="read" style="font-variant-numeric:tabular-nums"></span>
+  <span class="tag" id="status" style="margin-left:auto;flex:1 1 0;min-width:0;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Connecting</span>
+  <span class="tag" id="read" style="font-variant-numeric:tabular-nums;white-space:nowrap"></span>
 </div>
 <div id="bars"></div>
 <div id="cal"><div>
@@ -162,6 +164,8 @@ function setSingle(v) {
   updateControls();
   if (modes.length) setMode(v && modes[mode].pair ? 0 : mode);
 }
+// "Muse-EEG (30477F25-…)" -> "Muse": device names without the stream type and serial number.
+const shortName = n => n.replace(/\s*\(.*\)/, '').replace(/-EEG$/i, '');
 function sendSim() {
   send({ type: 'sim', auto: autoEl.checked, alpha: simSliders.map(s => +s.value), coupling: +couplingEl.value });
 }
@@ -200,12 +204,12 @@ function onData(d) {
     : 'Waiting for headsets';
   if (simMode !== 'off') statusEl.textContent = 'Simulating' + (simMode === 'cursor' ? ' · move the cursor' : '');
   readEl.textContent = single ? `marker ${T.a.toFixed(2)} · second ${T.b.toFixed(2)}`
-    : `A ${T.a.toFixed(2)} · B ${T.b.toFixed(2)} · sync ${T.sync.toFixed(2)}`;
+    : `${sideNames()[0]} ${T.a.toFixed(2)} · ${sideNames()[1]} ${T.b.toFixed(2)} · sync ${T.sync.toFixed(2)}`;
   onCheck(ps[0] && ps[0].check);
   drawBars(ps);
   onConn(d.conn);
   rawState.view = d.rawview || null;
-  const names = ps.map(p => p.name);
+  const names = ps.map(p => p.name); playerNames = names;
   if (names.join('|') !== rawState.names.join('|')) { rawState.names = names; if (modes.length) updateControls(); }
   const cal = d.calibration, nCal = ps.filter(p => p.calibrated).length;
   calEl.classList.toggle('on', cal.active);
@@ -213,10 +217,11 @@ function onData(d) {
     calMsg.textContent = `Calibrating · ${Math.ceil(cal.remaining)} s`;
     calBar.style.width = 100 * (1 - cal.remaining / cal.seconds) + '%';
   }
-  if (nCal) statusEl.textContent += ` · ${nCal} calibrated`;
+  if (nCal) statusEl.textContent += nCal === ps.length ? ' · calibrated' : ` · ${nCal}/${ps.length} calibrated`;
   const dead = ps.filter(p => !p.ready).map(p => p.name);
-  if (dead.length) statusEl.textContent += ` · no clean signal: ${dead.join(', ')}`;
-  if (d.stale && d.stale.length) statusEl.textContent += ` · not answering: ${d.stale.join(', ')}`;
+  if (dead.length) statusEl.textContent += ` · no signal: ${dead.map(shortName).join(', ')}`;
+  if (d.stale && d.stale.length) statusEl.textContent += ` · not answering: ${d.stale.map(shortName).join(', ')}`;
+  statusEl.title = statusEl.textContent;
   calBtn.textContent = nCal ? 'Recalibrate' : 'Calibrate';
   calReset.hidden = !nCal;
   if (d.sim) {
@@ -413,15 +418,28 @@ let bv = 0, flash = 0;
 const score = [0, 0];
 const hud = { l: $('hl'), r: $('hr'), c: $('hc'), b: $('hb') };
 
+// How hard a difference between the two sides pushes the orb, per frame. The slider runs
+// from 400 times slower than its top speed, on a curve, so the slow end has fine control.
+const tugPush = () => .000004 * Math.pow(400, +$('tugSlider').value);
+try { const v = localStorage.getItem('tugSpeed3'); if (v !== null) $('tugSlider').value = v; } catch (e) {}
+$('tugSlider').addEventListener('input', () => { try { localStorage.setItem('tugSpeed3', $('tugSlider').value); } catch (e) {} });
+let playerNames = [];
+// Short device names for the two sides when exactly two headsets play, e.g. "Enobio32" vs "Muse".
+function sideNames() {
+  if (single) return ['You', 'Baseline'];
+  if (playerNames.length !== 2 || simMode !== 'off') return ['A', 'B'];
+  return playerNames.map(shortName);
+}
 function stepTug() {
   if (flash > 0) { if (--flash === 0) { U.PX = 0; bv = 0; } }
   else {
-    bv += ((single ? .5 : S.b) - S.a) * .0009; bv *= .97; U.PX += bv;
+    bv += ((single ? .5 : S.b) - S.a) * tugPush(); bv *= .97; U.PX += bv;
     if (Math.abs(U.PX) >= 1) { U.PX = Math.sign(U.PX); score[U.PX < 0 ? 0 : 1]++; flash = 90; }
   }
   U.F = flash ? Math.sin(flash * .3) ** 2 : 0;
-  hud.l.textContent = (single ? 'You  ' : 'A  ') + score[0]; hud.r.textContent = score[1] + (single ? '  Baseline' : '  B');
-  hud.c.textContent = flash ? (U.PX < 0 ? (single ? 'You score' : 'A scores') : (single ? 'Baseline scores' : 'B scores')) : '';
+  const [nl, nr] = sideNames();
+  hud.l.textContent = nl + '  ' + score[0]; hud.r.textContent = score[1] + '  ' + nr;
+  hud.c.textContent = flash ? `${U.PX < 0 ? nl : nr} score${single && U.PX < 0 ? '' : 's'}` : '';
 }
 function stepSync(dt) {
   const s = S.sync;
@@ -855,6 +873,7 @@ function updateControls() {
   $('m2wrap').hidden = !(single || brain);
   $('measureWrap').hidden = !brain;
   const raw = modes.length && !!modes[mode].raw;
+  $('tugSpeed').hidden = $('tugReset').hidden = !(modes.length && modes[mode].tug);
   $('rawFilter').hidden = !raw; $('rawHead').hidden = !(raw && rawState.names.length > 1);
   sendRaw();
   lab.style.display = brain ? 'block' : 'none';
@@ -1178,6 +1197,7 @@ $('simBtn').onclick = () => openMenu($('simBtn'), [
 ]);
 $('rawFilter').onclick = () => { rawState.filtered = !rawState.filtered; $('rawFilter').textContent = 'Filter: ' + (rawState.filtered ? 'On' : 'Off'); $('rawFilter').classList.toggle('on', !rawState.filtered); sendRaw(); };
 $('rawHead').onclick = () => openMenu($('rawHead'), rawState.names.map(nm => ({ label: nm, on: nm === (rawState.view && rawState.view.headset), pick: () => { rawState.headset = nm; sendRaw(); } })));
+$('tugReset').onclick = () => { U.PX = 0; bv = 0; flash = 0; score[0] = score[1] = 0; };
 $('barsBtn').onclick = () => { barsOn.checked = !barsOn.checked; toggleBars(); };
 
 // In full screen the top bar and bottom panel show only while the cursor is near them.
@@ -1229,7 +1249,10 @@ if (!gl) {
   const fs = document.createElement('button'); fs.textContent = 'Full screen'; fs.onclick = fullscreen;
   topBar.appendChild(fs);
   addEventListener('resize', resize);
-  resize(); setMode(0); requestAnimationFrame(frame);
+  const slug = s => s.toLowerCase().replace(/[^a-z]+/g, '-');
+  const fromHash = () => { const i = modes.findIndex(m => slug(m.name) === location.hash.slice(1)); if (i >= 0) setMode(i); };
+  addEventListener('hashchange', fromHash);
+  resize(); setMode(0); fromHash(); requestAnimationFrame(frame);
 }
 </script>
 </body>
