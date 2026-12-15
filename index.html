@@ -1252,7 +1252,12 @@ if (!gl) {
   const slug = s => s.toLowerCase().replace(/[^a-z]+/g, '-');
   const fromHash = () => { const i = modes.findIndex(m => slug(m.name) === location.hash.slice(1)); if (i >= 0) setMode(i); };
   addEventListener('hashchange', fromHash);
-  resize(); setMode(0); fromHash(); requestAnimationFrame(frame);
+  resize(); setMode(0); fromHash();
+  // Demo links: ?simulate=random (or cursor) starts without hardware, ?bars shows the metric bars.
+  const query = new URLSearchParams(location.search);
+  if (['random', 'cursor'].includes(query.get('simulate'))) setSimMode(query.get('simulate'));
+  if (query.has('bars')) { barsOn.checked = true; toggleBars(); }
+  requestAnimationFrame(frame);
 }
 </script>
 </body>

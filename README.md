@@ -36,6 +36,9 @@ headsets": set **Simulate** (bottom panel) to *Random* or *Cursor* to see
 everything working. Other devices on the same WiFi can open the address the hub
 prints in the terminal.
 
+To open straight into a demo, use
+<http://localhost:8765/?simulate=random&bars#brain>.
+
 ## Connecting a Neuroelectrics Enobio
 
 1. Install **NIC2** from the
@@ -81,6 +84,10 @@ The hub reads the channel names from the stream, keeps TP9, AF7, AF8 and TP10,
 and ignores the four auxiliary inputs.
 
 ## Using it
+
+![The Mind Gym app: views along the top, controls along the bottom, metric bars on the right](docs/app.png)
+
+<sub>The Brain view on simulated data, with the metric bars open.</sub>
 
 Top bar: the views. Hover a button for a description. Number keys switch view,
 **F** is full screen (controls hide until the cursor is near them), **M** toggles
