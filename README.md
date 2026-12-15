@@ -130,7 +130,7 @@ keyed by channel count.
   reconnects.
 - Synchrony between Bluetooth headsets is trustworthy for slow rhythms only;
   the unknown per-device delay shifts the phase angle but not the locking
-  score. See the comments in `hub.py`.
+  score.
 - The brain shapes and background fibres in Brain and Network are drawn for
   looks, not taken from a scan, and bond curves are not anatomical pathways.
 - The quality thresholds were tuned on one Enobio with dry electrodes and one
