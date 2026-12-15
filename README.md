@@ -1,5 +1,12 @@
 # Mind Gym
 
+<p align="center">
+  <img src="docs/brain.gif" width="49%" alt="A 3D fibre-tract brain with glowing bonds between electrodes">
+  <img src="docs/galaxy.gif" width="49%" alt="A cloud of 150,000 points gathering into a spiral galaxy">
+</p>
+<p align="center"><sub>Left: synchrony between electrodes, drawn as bonds through a fibre-tract brain.
+Right: 150,000 points gather into a galaxy as a brain rhythm strengthens. Both recorded from the app running on simulated data.</sub></p>
+
 Live brain-signal games and visuals. EEG headsets stream over
 [LSL](https://labstreaminglayer.org) into one local hub, which computes markers
 and synchrony and serves the visuals to any browser on the network.
