@@ -74,7 +74,12 @@ class Headset:
     def __init__(self, info):
         self.name = info.name()
         self.key = info.source_id() or info.uid()
-        self.inlet = pylsl.StreamInlet(info, max_buflen=10, processing_flags=pylsl.proc_ALL)
+        # Muse bridges already smooth their timestamps and leave a gap where Bluetooth lost
+        # data. LSL's own dejittering assumes there are no gaps and would shift the timing.
+        flags = pylsl.proc_ALL
+        if "muse" in self.name.lower():
+            flags = pylsl.proc_clocksync | pylsl.proc_monotonize
+        self.inlet = pylsl.StreamInlet(info, max_buflen=10, processing_flags=flags)
         nch = info.channel_count()
         self.fs = info.nominal_srate() or float(FS)
         self.sos = clean_filter(self.fs)
@@ -489,7 +494,8 @@ class Hub:
                     path = folder / time.strftime("test-%Y%m%d-%H%M%S.json")
                     first = sorted(self.headsets.values(), key=lambda h: h.name)[:1]
                     record = {"time": time.strftime("%Y-%m-%d %H:%M:%S"),
-                              "headset": first[0].name if first else None, "result": d.get("result")}
+                              "headset": d.get("headset") or (first[0].name if first else None),
+                              "result": d.get("result")}
                     path.write_text(json.dumps(record, indent=2))
                     print(f"saved {path.name}")
                 elif d.get("type") == "calibrate_reset":

@@ -83,6 +83,17 @@ asks the first time. To skip the search, pass the address:
 The hub reads the channel names from the stream, keeps TP9, AF7, AF8 and TP10,
 and ignores the four auxiliary inputs.
 
+## Connecting an older Muse (Muse S Gen 1 / Gen 2, Muse 2)
+
+OpenMuse only supports the Athena. Older headbands use
+[muselsl](https://github.com/alexandrebarachant/muse-lsl) instead:
+
+    uv venv --python 3.12 .venv-muse-gen2
+    uv pip install --python .venv-muse-gen2/bin/python muselsl "bitstring<5"
+
+(`bitstring` 5 breaks muselsl 2.5.3.) Then run `./start_muse_gen2.command` for one
+headband, or `./start_two_muses.command` for two.
+
 ## Using it
 
 ![The Mind Gym app: views along the top, controls along the bottom, metric bars on the right](docs/app.png)

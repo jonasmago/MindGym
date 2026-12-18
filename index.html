@@ -205,7 +205,9 @@ function onData(d) {
   if (simMode !== 'off') statusEl.textContent = 'Simulating' + (simMode === 'cursor' ? ' · move the cursor' : '');
   readEl.textContent = single ? `marker ${T.a.toFixed(2)} · second ${T.b.toFixed(2)}`
     : `${sideNames()[0]} ${T.a.toFixed(2)} · ${sideNames()[1]} ${T.b.toFixed(2)} · sync ${T.sync.toFixed(2)}`;
-  onCheck(ps[0] && ps[0].check);
+  const checked = ps.find(p => p.name === chk.name) || ps[0];
+  if (checked && checked.name !== chk.shown) resetCheck(checked.name);
+  onCheck(checked && checked.check);
   drawBars(ps);
   onConn(d.conn);
   rawState.view = d.rawview || null;
@@ -477,7 +479,7 @@ function setup() {
     { name: 'Raw signal', overlay: drawRaw, raw: true,
       hint: 'Every channel of one headset, as it arrives. Blinks show as big slow bumps on the forehead channels, jaw clenching as fast fuzz, and closing your eyes as a steady 10-per-second ripple at the back. Red means no contact or too much noise.' },
     { name: 'Signal check', test: true, overlay: drawCheck,
-      hint: 'Plain readout from the first headset, no calibration needed. Close your eyes for 10 seconds, or clench your teeth, and watch the numbers.' },
+      hint: 'Plain readout from one headset, no calibration needed. With several, pick one with the Headset button. Close your eyes for 10 seconds, or clench your teeth, and watch the numbers.' },
     { name: 'Kaleidoscope', ...full(FS_KALEIDO),
       hint: 'Team A smooths the pattern, Team B zooms and adds rings, synchrony shifts the colour.' },
   ];
@@ -503,7 +505,11 @@ function draw(m, t) {
 // ---- Signal check: plain 2D readout of raw alpha and muscle amplitude ----
 const oc = $('o'), og = oc.getContext('2d');
 const HIST = 600;  // 60 s at 10 updates per second
-const chk = { cur: null, alpha: [], muscle: [] };
+const chk = { cur: null, alpha: [], muscle: [], name: null, shown: null };  // name: the headset picked, shown: the one on screen
+function resetCheck(shown) {  // another headset: start its history and test afresh
+  chk.shown = shown; chk.cur = null; chk.alpha = []; chk.muscle = [];
+  test.on = false; test.result = null;
+}
 // Guided test: four timed states, averaged and saved by the hub.
 const PHASES = [
   { id: 'open', text: 'Eyes open, look at the screen', s: 15 },
@@ -537,7 +543,7 @@ function stepTest() {
   const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
   const m = Object.fromEntries(PHASES.map(ph => [ph.id, { alpha: avg(test.data[ph.id].alpha), muscle: avg(test.data[ph.id].muscle), samples: test.data[ph.id].alpha.length }]));
   test.result = { states: m, alpha_ratio: m.closed.alpha / m.open.alpha, muscle_ratio: m.clench.muscle / m.relax.muscle };
-  send({ type: 'save_test', result: test.result });
+  send({ type: 'save_test', result: test.result, headset: chk.shown });
 }
 $('testBtn').onclick = startTest;
 function onCheck(q) {
@@ -559,10 +565,14 @@ function drawCheck() {
   const L = 24, Rr = w - 24, top = 96, bottom = h - 110, H = bottom - top;
   if (!chk.cur) {
     og.fillStyle = '#e8e8f0'; og.font = '600 22px system-ui'; og.textAlign = 'center';
-    og.fillText('Waiting for a signal from the first headset', w / 2, h / 2);
+    og.fillText(`Waiting for a signal from ${chk.shown || 'the headset'}`, w / 2, h / 2);
     return;
   }
   stepTest();
+  if (rawState.names.length > 1) {
+    og.textAlign = 'right'; og.fillStyle = '#e8e8f0'; og.font = '600 16px system-ui';
+    og.fillText(chk.shown, Rr, top + 4);
+  }
   const th = H * .28, ty = top + th / 2;
   if (test.on || test.result) {
     og.textAlign = 'center'; og.fillStyle = '#e8e8f0';
@@ -874,7 +884,7 @@ function updateControls() {
   $('measureWrap').hidden = !brain;
   const raw = modes.length && !!modes[mode].raw;
   $('tugSpeed').hidden = $('tugReset').hidden = !(modes.length && modes[mode].tug);
-  $('rawFilter').hidden = !raw; $('rawHead').hidden = !(raw && rawState.names.length > 1);
+  $('rawFilter').hidden = !raw; $('rawHead').hidden = !((raw || (modes.length && modes[mode].test)) && rawState.names.length > 1);
   sendRaw();
   lab.style.display = brain ? 'block' : 'none';
   sendConn();
@@ -1196,7 +1206,9 @@ $('simBtn').onclick = () => openMenu($('simBtn'), [
   { label: 'Cursor: left-right and up-down', on: simMode === 'cursor', pick: () => setSimMode('cursor') },
 ]);
 $('rawFilter').onclick = () => { rawState.filtered = !rawState.filtered; $('rawFilter').textContent = 'Filter: ' + (rawState.filtered ? 'On' : 'Off'); $('rawFilter').classList.toggle('on', !rawState.filtered); sendRaw(); };
-$('rawHead').onclick = () => openMenu($('rawHead'), rawState.names.map(nm => ({ label: nm, on: nm === (rawState.view && rawState.view.headset), pick: () => { rawState.headset = nm; sendRaw(); } })));
+$('rawHead').onclick = () => openMenu($('rawHead'), rawState.names.map(nm => modes[mode].test
+  ? { label: nm, on: nm === chk.shown, pick: () => { chk.name = nm; resetCheck(nm); } }
+  : { label: nm, on: nm === (rawState.view && rawState.view.headset), pick: () => { rawState.headset = nm; sendRaw(); } }));
 $('tugReset').onclick = () => { U.PX = 0; bv = 0; flash = 0; score[0] = score[1] = 0; };
 $('barsBtn').onclick = () => { barsOn.checked = !barsOn.checked; toggleBars(); };
 
