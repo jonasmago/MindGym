@@ -42,6 +42,9 @@
   #hl{left:6vw;top:17vh;color:hsl(190,90%,65%)}
   #hr{right:6vw;top:17vh;color:hsl(320,90%,68%)}
   #hc{left:0;right:0;text-align:center;top:30vh}
+  body.twoGal #hl,body.twoGal #hr{top:9vh;width:50vw;text-align:center;font-size:24px}
+  body.twoGal #hl{left:0}
+  body.twoGal #hr{right:0;color:hsl(150,80%,70%)}
   #hb{left:0;right:0;text-align:center;bottom:20vh;font-size:15px;font-weight:400;line-height:1.6;white-space:pre-line}
   #hb::first-line{font-size:24px;font-weight:600}
   #cal{position:fixed;inset:0;display:none;place-items:center;text-align:center;background:rgba(5,6,10,.93);z-index:5}
@@ -89,6 +92,7 @@
   <button id="testBtn" hidden>Run 45 s test</button>
   <label id="tugSpeed" hidden><span class="lbl">Orb speed</span><input type="range" id="tugSlider" min="0" max="1" step="0.01" value="0.3"></label>
   <button id="tugReset" hidden>Reset game</button>
+  <button id="tugSound" hidden>Sound: Off</button>
   <button id="rawFilter" hidden>Filter: On</button>
   <button id="rawHead" hidden>Headset ▾</button>
   <button id="simBtn">Simulate: Off ▾</button>
@@ -400,7 +404,7 @@ const N_STARS = 150000;
 const VS_STARS = `#version 300 es
 precision highp float;
 layout(location=0) in vec4 s;
-uniform vec2 R;uniform float T,A,B,S,PA;
+uniform vec2 R;uniform float T,A,B,S,PA,Z;
 out vec3 vc;out float va;
 void main(){
   float calm=smoothstep(0.,1.,clamp(A*1.3-.15+(s.w-.5)*.35,0.,1.));
@@ -414,7 +418,7 @@ void main(){
   float ry=T*.05;p.xz=mat2(cos(ry),-sin(ry),sin(ry),cos(ry))*p.xz;
   float tl=1.0;p.yz=mat2(cos(tl),-sin(tl),sin(tl),cos(tl))*p.yz;
   float z=p.z+4.6;
-  vec2 xy=p.xy*2.1/z;xy.x*=R.y/R.x;
+  vec2 xy=p.xy*2.1/z*(Z>0.?Z:1.);xy.x*=R.y/R.x;
   gl_Position=vec4(xy,0.,1.);
   gl_PointSize=max(1.5,R.y/150./z*(1.+2.*s.w*s.w));
   vec3 cool=.5+.5*cos(6.2832*(vec3(.42,.18,.0)+rad*.12+B*.25));
@@ -458,18 +462,84 @@ function sideNames() {
   if (playerNames.length !== 2 || simMode !== 'off') return ['A', 'B'];
   return playerNames.map(shortName);
 }
+// ---- Sound for Tug of war: neurofeedback you can follow with your eyes closed ----
+// Each side has a soft tone in its own ear that swells as that side rises above its resting
+// level, and is silent at or below it: A on the left (a low G), B on the right (the D above).
+// The orb hums from where it is: it moves left and right with it and rises in pitch as it
+// nears a goal. A goal plays a chime from the winner's side. Headphones make it clearest.
+const snd = { on: false, n: null, next: 0 };
+function soundNodes() {
+  actx = actx || new AudioContext();
+  const out = actx.createGain(); out.gain.value = 0; out.connect(actx.destination);
+  const voice = (parts, pan, type) => {
+    const g = actx.createGain(); g.gain.value = 0;
+    const p = actx.createStereoPanner(); p.pan.value = pan;
+    g.connect(p).connect(out);
+    const oscs = parts.map(([f, a]) => {
+      const o = actx.createOscillator(), og = actx.createGain();
+      o.type = type; o.frequency.value = f; og.gain.value = a;
+      o.connect(og).connect(g); o.start(); return o;
+    });
+    return { g, p, oscs };
+  };
+  const a = voice([[196, .6], [196.7, .4], [392, .18]], -.85, 'sine');
+  const b = voice([[293.66, .6], [294.4, .4], [587.3, .15]], .85, 'sine');
+  const orb = voice([[330, 1]], 0, 'triangle');
+  return { out, a, b, orb };
+}
+function chime(pan) {
+  if (!snd.on || !snd.n) return;
+  const p = actx.createStereoPanner(); p.pan.value = pan; p.connect(snd.n.out);
+  [523.25, 659.25, 783.99, 1046.5].forEach((f, k) => {
+    const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime + k * .14;
+    o.frequency.value = f; g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(.35, t + .02); g.gain.exponentialRampToValueAtTime(.001, t + 1.4);
+    o.connect(g).connect(p); o.start(t); o.stop(t + 1.5);
+  });
+}
+// How loud a side's tone is: nothing at or below rest (0.5), full well above it.
+const swell = v => Math.min(1, Math.max(0, (v - .5) / .4)) ** 1.5;
+function updateSound(paused) {
+  const now = performance.now();
+  if (!snd.n || now < snd.next) return;
+  snd.next = now + 80;
+  const t = actx.currentTime, set = (param, v, tc = .25) => param.setTargetAtTime(v, t, tc);
+  const playing = snd.on && modes[mode].tug;
+  set(snd.n.out.gain, playing ? (paused ? .05 : .5) : 0, .4);
+  set(snd.n.a.g.gain, .45 * swell(S.a));
+  set(snd.n.b.g.gain, single ? 0 : .45 * swell(S.b));
+  const x = Math.max(-1, Math.min(1, U.PX));
+  set(snd.n.orb.p.pan, x * .9, .1);
+  set(snd.n.orb.oscs[0].frequency, 330 * 2 ** Math.abs(x), .1);
+  set(snd.n.orb.g.gain, flash ? 0 : .05 + .1 * Math.abs(x), .1);
+}
+$('tugSound').onclick = () => {
+  snd.on = !snd.on;
+  if (snd.on) { if (!snd.n) snd.n = soundNodes(); actx.resume(); }
+  $('tugSound').textContent = 'Sound: ' + (snd.on ? 'On' : 'Off');
+  $('tugSound').classList.toggle('on', snd.on);
+};
 function stepTug() {
   const paused = simMode === 'off' && live && tugPause;
   if (paused) { bv = 0; flash = 0; if (Math.abs(U.PX) >= 1) U.PX = 0; }
   else if (flash > 0) { if (--flash === 0) { U.PX = 0; bv = 0; } }
   else {
     bv += ((single ? .5 : S.b) - S.a) * tugPush(); bv *= .97; U.PX += bv;
-    if (Math.abs(U.PX) >= 1) { U.PX = Math.sign(U.PX); score[U.PX < 0 ? 0 : 1]++; flash = 90; }
+    if (Math.abs(U.PX) >= 1) { U.PX = Math.sign(U.PX); score[U.PX < 0 ? 0 : 1]++; flash = 90; chime(U.PX * .85); }
   }
+  updateSound(paused);
   U.F = flash ? Math.sin(flash * .3) ** 2 : 0;
   const [nl, nr] = sideNames();
   hud.l.textContent = nl + '  ' + score[0]; hud.r.textContent = score[1] + '  ' + nr;
   hud.c.textContent = paused ? paused : flash ? `${U.PX < 0 ? nl : nr} score${single && U.PX < 0 ? '' : 's'}` : '';
+}
+let galPB = 0;  // the right-hand galaxy's own flow phase
+function stepGalaxy() {
+  const two = !single;
+  document.body.classList.toggle('twoGal', two);
+  const [nl, nr] = two ? sideNames() : ['', ''];
+  hud.l.textContent = nl; hud.r.textContent = nr;
+  hud.c.textContent = simMode === 'off' && live && tugPause.startsWith('Paused') ? tugPause : '';
 }
 function stepSync(dt) {
   const s = S.sync;
@@ -502,13 +572,14 @@ function setup() {
   gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
   const full = fs => ({ prog: program(VS_FULL, fs) });
   modes = [
-    { name: 'Galaxy', stars: true, prog: program(VS_STARS, FS_STARS),
-      hint: 'Team A high: 150,000 stars gather into a slow spiral galaxy. Low: they scatter into a warm swarm. Team B shifts the colour.' },
+    { name: 'Galaxy', stars: true, prog: program(VS_STARS, FS_STARS), step: stepGalaxy,
+      hint: 'One galaxy per player, side by side, each following only its own player (or team) on the Marker, alpha by default. Above your resting level the stars gather into a slow spiral; below it they scatter into a warm swarm. Calibrate first so both galaxies start from each person\'s own rest.',
+      solo: 'Your marker high: 150,000 stars gather into a slow spiral galaxy. Low: they scatter into a warm swarm. Your second marker shifts the colour.' },
     { name: 'Aurora', ...full(FS_AURORA),
       hint: 'Team A high: slow, cool, silky. Low: fast, warm, turbulent. Team B sets the brightness; being above rest together adds gold.' },
     { name: 'Tug of war', ...full(FS_TUG), step: stepTug, tug: true,
-      hint: 'The team further above its own resting level pulls the orb to its side. Calibrate first. The game pauses while a side has no clean signal.',
-      solo: 'You against your own baseline: hold the marker above your resting level to pull the orb to your side. Calibrate first.' },
+      hint: 'The team further above its own resting level pulls the orb to its side. Calibrate first. The game pauses while a side has no clean signal. Sound On lets you play with your eyes closed: your own tone, in your ear (A left, B right), swells as you rise above rest; the orb hums from where it is and rises in pitch near a goal; a chime marks a goal.',
+      solo: 'You against your own baseline: hold the marker above your resting level to pull the orb to your side. Calibrate first. With Sound On, a tone swells as you rise above rest and the orb hums from where it is, so you can play with your eyes closed.' },
     { name: 'Synchrony', ...full(FS_SYNC), step: stepSync, pair: true,
       hint: 'Two brains as two rings. When you are both above your own resting level at the same time they drift closer, turn gold and a bridge forms. The lines below compare your signals with chance. A shared cause, such as closing your eyes together, also counts.' },
     { name: 'Brain', custom: drawBrain, brain: true,
@@ -534,7 +605,21 @@ function draw(m, t) {
   if (m.stars) {
     gl.clearColor(.02, .024, .04, 1); gl.clear(gl.COLOR_BUFFER_BIT);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
-    gl.bindVertexArray(starVao); gl.drawArrays(gl.POINTS, 0, N_STARS);
+    gl.bindVertexArray(starVao);
+    if (single) { gl.uniform1f(u('Z'), 1); gl.drawArrays(gl.POINTS, 0, N_STARS); }
+    else {
+      // Two players: one galaxy each, side by side. Each follows only its own side's marker,
+      // in its own colours when calm (blue on the left, mint green on the right); both scatter into warm orange.
+      const half = Math.floor(W / 2);
+      for (const [x, w, a, hue, ph] of [[0, half, S.a, 0, U.PA], [half, W - half, S.b, 3, galPB]]) {
+        gl.viewport(x, 0, w, H);
+        // Z: smaller in a narrow half, so the galaxy isn't cut off at the middle.
+        gl.uniform2f(u('R'), w, H); gl.uniform1f(u('Z'), Math.min(1, w / H));
+        gl.uniform1f(u('A'), a); gl.uniform1f(u('B'), hue); gl.uniform1f(u('PA'), ph);
+        gl.drawArrays(gl.POINTS, 0, N_STARS / 2);
+      }
+      gl.viewport(0, 0, W, H);
+    }
   } else {
     gl.disable(gl.BLEND);
     gl.bindVertexArray(emptyVao); gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -922,7 +1007,7 @@ function updateControls() {
   $('m2wrap').hidden = !(single || brain);
   $('measureWrap').hidden = !brain;
   const raw = modes.length && !!modes[mode].raw;
-  $('tugSpeed').hidden = $('tugReset').hidden = !(modes.length && modes[mode].tug);
+  $('tugSpeed').hidden = $('tugReset').hidden = $('tugSound').hidden = !(modes.length && modes[mode].tug);
   $('rawFilter').hidden = !raw; $('rawHead').hidden = !((raw || (modes.length && modes[mode].test)) && rawState.names.length > 1);
   sendRaw();
   lab.style.display = brain ? 'block' : 'none';
@@ -1201,6 +1286,7 @@ function hintFor(mm) {
 function setMode(i) {
   mode = i;
   for (const k in hud) hud[k].textContent = '';
+  document.body.classList.remove('twoGal');
   modes.forEach((m, j) => { m.btn.classList.toggle('on', j === mode); m.btn.hidden = single && !!m.pair; });
   oc.style.display = modes[mode].overlay ? 'block' : 'none';
   $('testBtn').hidden = !modes[mode].test;
@@ -1278,9 +1364,10 @@ function frame(now) {
   const dt = Math.min((now - last) / 1000, .05); last = now;
   const t = now / 1000;
   updateSignal(t);
-  U.PA += dt * (.3 + 1.6 * (1 - S.a));
+  U.PA += dt * (.3 + 1.6 * (1 - S.a)); galPB += dt * (.3 + 1.6 * (1 - S.b));
   const m = modes[mode];
   if (m.step) m.step(dt);
+  if (!m.tug && snd.n) updateSound(true);
   if (m.overlay) m.overlay(); else if (W > 0 && H > 0) m.custom ? m.custom(t) : draw(m, t);
   requestAnimationFrame(frame);
 }

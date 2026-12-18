@@ -106,8 +106,9 @@ the metric bars.
 
 | View | What it shows |
 |---|---|
-| Galaxy, Aurora, Kaleidoscope | Ambient visuals driven by the chosen marker |
-| Tug of war | The side further above its own resting level pulls the orb. Needs calibration, and pauses while a side has no clean signal. Has an orb-speed slider and a reset button |
+| Galaxy | With two or more headsets, one galaxy per side, side by side (blue left, mint right), each following only its own side's marker. With one headset, a single galaxy |
+| Aurora, Kaleidoscope | Ambient visuals driven by the chosen marker |
+| Tug of war | The side further above its own resting level pulls the orb. Needs calibration, and pauses while a side has no clean signal. Has an orb-speed slider, a reset button and a Sound button for playing with eyes closed: each side's tone (A left ear, B right) swells as that side rises above rest, the orb hums from where it is and rises in pitch near a goal, and a chime marks a goal |
 | Synchrony | Two headsets: how far both are above their own rest at the same time. Below it, two measures compared with chance: rising and falling together, and phase locking (experimental) |
 | Brain | 3D fibre-tract brain; bright bonds are synchrony between electrode pairs |
 | Network | The same bonds on a brain from above, from the side, and on a ring grouped by lobe |
