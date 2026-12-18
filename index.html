@@ -52,13 +52,33 @@
   #calMsg{font-size:34px;font-weight:600;margin-bottom:10px}
   #calTrack{width:min(420px,70vw);height:6px;margin:22px auto 0;border-radius:3px;background:rgba(255,255,255,.15);overflow:hidden}
   #calBar{display:block;height:100%;width:0;background:#e8e8f0}
+  #panel{gap:7px 10px;font-size:13px}
+  #panel button{padding:6px 11px}
+  #panel #status{flex:1 0 auto!important;white-space:normal!important}
+  #panel #read{white-space:normal!important}
+  .menu{max-width:calc(100vw - 32px);overflow:auto;box-shadow:0 8px 48px #0009}
+  .menu small{display:block;max-width:300px;white-space:normal;font-size:12px;line-height:1.45;opacity:.78;margin:4px 0}
+  .menu label{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:5px 12px}
+  .menu input[type=text]{width:120px;padding:6px;border:1px solid #ffffff40;background:#171b23;color:inherit;border-radius:6px}
+  .menu .guide{padding:6px 12px;max-width:310px;line-height:1.55}
+  .menu .guide strong{display:block;font-size:15px;margin-bottom:4px}
+  body.match .hud{font-variant-numeric:tabular-nums;text-shadow:0 1px 5px #000,0 0 18px #000}
+  body.match #hl,body.match #hr{top:max(15vh,var(--belowNav));font-size:clamp(14px,2vw,30px);white-space:pre-line;max-width:43vw}
+  body.match #hr{text-align:right}
+  body.match #hc{top:var(--belowNav);font-size:clamp(14px,1.65vw,24px);line-height:1.5;white-space:pre-line}
+  body.match #hb{bottom:var(--abovePanel);font-size:14px}
+  body.match #hb::first-line{font-size:clamp(15px,1.5vw,22px)}
+  @media(max-width:850px){#top,#panel{gap:4px;left:6px;right:6px;font-size:12px;padding:4px}
+    #top button,#panel button{padding:4px 7px} #panel input[type=range]{width:72px}
+    body.match #hl,body.match #hr{top:calc(var(--belowNav) + 48px)}
+    body.match #hb{font-size:12px}}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <canvas id="o" style="display:none"></canvas>
 <div class="hud" id="hl"></div><div class="hud" id="hr"></div><div class="hud" id="hc"></div><div class="hud" id="hb"></div>
-<div id="top" class="ui"><b>MIND GYM</b></div>
+<div id="top" class="ui"><b>MIND GYM <small>1.1</small></b></div>
 <div id="hint" class="ui"></div>
 <div id="panel" class="ui">
   <label><span class="lbl">Marker</span>
@@ -92,7 +112,9 @@
   <button id="testBtn" hidden>Run 45 s test</button>
   <label id="tugSpeed" hidden><span class="lbl">Orb speed</span><input type="range" id="tugSlider" min="0" max="1" step="0.01" value="0.3"></label>
   <button id="tugReset" hidden>Reset game</button>
-  <button id="tugSound" hidden>Sound: Off</button>
+  <button id="arena" hidden>Field ▾</button>
+  <button id="tugSound">Sound · Off ▾</button>
+  <button id="bands">Headsets ▾</button>
   <button id="rawFilter" hidden>Filter: On</button>
   <button id="rawHead" hidden>Headset ▾</button>
   <button id="simBtn">Simulate: Off ▾</button>
@@ -158,7 +180,7 @@ function drawBars(ps) {
     barsEl.append(note);
   }
   ps.forEach((p, i) => {
-    $('bh' + i).textContent = `${p.name} · ${p.ready ? (p.fallback ? 'main channels noisy, using the others' : sensorText(p)) : 'no clean signal'}${p.calibrated ? ' · calibrated' : ''}`;
+    $('bh' + i).textContent = `${shortName(p.name)} · ${sensorText(p)}${p.fallback && p.ready ? ' · using alternates' : ''}${p.calibrated ? ' · calibrated' : ''}`;
     for (const [k] of METRICS) {
       const row = $(`br${i}-${k}`);
       row.querySelector('.fill').style.width = (p.levels[k] * 100) + '%';
@@ -177,8 +199,61 @@ function setSingle(v) {
   updateControls();
   if (modes.length) setMode(v && modes[mode].pair ? 0 : mode);
 }
-// "Muse-EEG (30477F25-…)" -> "Muse": device names without the stream type and serial number.
-const shortName = n => n.replace(/\s*\(.*\)/, '').replace(/-EEG$/i, '');
+// Use the stream identity for selection and storage. Labels never change team order.
+let players = [], lastPacket = -Infinity, calibrating = false;
+const aliases = new Map();
+function shortName(n) {
+  if (!n) return '';
+  if (!aliases.has(n)) {
+    let label = '';
+    try { label = localStorage.getItem('band:' + n); } catch {}
+    aliases.set(n, label);
+  }
+  const id = n.match(/^Muse-EEG \(([^)]+)\)/i);
+  return aliases.get(n) || (id ? 'Muse ' + id[1].replace(/[:-]/g, '').slice(-4) : n);
+}
+function fitText(p) {
+  const sensors = p.sensors || {};
+  if (!('TP9' in sensors)) return sensorText(p);
+  return [['TP9','Left ear'],['AF7','Left brow'],['AF8','Right brow'],['TP10','Right ear']]
+    .map(([k,label]) => (sensors[k] ? '✓ ' : '× ') + label).join('  ·  ');
+}
+$('bands').onclick = () => openMenu($('bands'), [], menu => {
+  const guide = document.createElement('div'); guide.className = 'guide';
+  guide.textContent = 'Names stay in this browser. The stream ID identifies the band. ✓ usable · × check fit';
+  menu.append(guide);
+  const rows = players.map((p,i) => {
+    const label = document.createElement('label'), input = document.createElement('input');
+    label.textContent = (i % 2 ? 'Right' : 'Left') + ' · ' + p.name.replace(/^Muse-EEG \((.{4}).+(.{4})\)$/, '$1…$2');
+    input.type = 'text'; input.maxLength = 16; input.value = shortName(p.name);
+    label.append(input);
+    const info = document.createElement('div'); info.className = 'guide';
+    menu.append(label,info);
+    return {name:p.name,input,info};
+  });
+  menu.refresh = () => {
+    for (const row of rows) {
+      const p = players.find(v => v.name === row.name);
+      row.info.textContent = p ? fitText(p) + ' · ' + (p.ready ? p.fallback ? 'Using forehead' : 'Ready' : 'Checking signal') +
+        (p.calibrated ? ' · Calibrated' : ' · No baseline') : 'Disconnected';
+    }
+  };
+  menu.refresh();
+  const save = document.createElement('button'); save.textContent = rows.length ? 'Save names' : 'Waiting for headsets';
+  save.disabled = !rows.length;
+  save.onclick = () => {
+    const values = rows.map(r => r.input.value.trim());
+    if (values.includes('') || new Set(values).size !== values.length) {
+      guide.textContent = 'Give each headset a different name.'; return;
+    }
+    rows.forEach(({name},i) => {
+      aliases.set(name,values[i]);
+      try { localStorage.setItem('band:' + name,values[i]); } catch {}
+    });
+    closeMenu();
+  };
+  menu.append(save);
+});
 function sendSim() {
   send({ type: 'sim', auto: autoEl.checked, alpha: simSliders.map(s => +s.value), coupling: +couplingEl.value });
 }
@@ -199,9 +274,13 @@ function buildSim(sim) {
   l.append(autoEl, ' drift automatically'); simctl.append(l);
 }
 function onData(d) {
-  const m = markerEl.value, ps = d.players;
+  const m = markerEl.value;
+  const real = d.players.filter(p => !/-SIM(?:-|$)/i.test(p.name));
+  const ps = real.length && simMode === 'off' ? real : d.players;
+  players = ps; lastPacket = performance.now(); calibrating = d.calibration.active;
+  openMenuEl?.refresh?.();
   // A headset that drops out of a two-player game is waited for, instead of switching to single player.
-  if (ps.length >= 2) pairSeen = performance.now();
+  if (ps.length >= 2 && simMode === 'off') pairSeen = performance.now();
   const waiting = simMode === 'off' && ps.length < 2 && performance.now() - pairSeen < REJOIN_MS;
   if (!waiting) setSingle(ps.length === 1 && simMode === 'off');
   together = { level: 0, note: '', pairs: d.pairs || [] };
@@ -214,7 +293,7 @@ function onData(d) {
     T.a = ps[0].levels[m];
     // One headset: the second marker stands in for team B, and the main marker for synchrony.
     T.b = ps[0].levels[$('marker2').value]; T.sync = T.a;
-    if (!ps[0].ready) tugPause = 'Paused: no clean signal';
+    if (!ps[0].ready) tugPause = 'Paused: no clean signal from ' + shortName(ps[0].name);
     else if (!ps[0].calibrated) tugPause = 'Calibrate to start';
   } else {
     // Headsets without a clean signal are left out; a side with none left pauses the game.
@@ -230,18 +309,28 @@ function onData(d) {
     T.sync = together.level;
   }
   statusEl.textContent = ps.length
-    ? `${ps.length} headset${ps.length === 1 ? '' : 's'} live${d.sim ? ' (simulated)' : ''}`
+    ? `${ps.length} headset${ps.length === 1 ? '' : 's'} live${ps.some(p => /-SIM(?:-|$)/i.test(p.name)) ? ' (simulated)' : ''}`
     : 'Waiting for headsets';
   if (simMode !== 'off') statusEl.textContent = 'Simulating' + (simMode === 'cursor' ? ' · move the cursor' : '');
+  readEl.hidden = !!modes[mode]?.tug;
   readEl.textContent = single ? `marker ${T.a.toFixed(2)} · second ${T.b.toFixed(2)}`
     : `${sideNames()[0]} ${T.a.toFixed(2)} · ${sideNames()[1]} ${T.b.toFixed(2)} · together ${T.sync.toFixed(2)}`;
-  const checked = ps.find(p => p.name === chk.name) || ps[0];
+  const checked = chk.name ? ps.find(p => p.name === chk.name) : ps[0];
+  if (checked && !chk.name && modes[mode]?.test) chk.name = checked.name;
+  if (!checked && chk.shown) resetCheck(null);
+  $('testBtn').disabled = !checked?.check;
   if (checked && checked.name !== chk.shown) resetCheck(checked.name);
   onCheck(checked && checked.check);
   drawBars(ps);
   onConn(d.conn);
-  rawState.view = d.rawview || null;
-  const names = ps.map(p => p.name); if (!waiting) playerNames = names;
+  rawState.view = d.rawview && (!rawState.headset || d.rawview.headset === rawState.headset) ? d.rawview : null;
+  if (modes[mode]?.raw && !rawState.headset && ps.length) {
+    rawState.headset = ps[0].name; rawState.view = null; sendRaw();
+  }
+  const names = ps.map(p => p.name);
+  if (!waiting && names.join('|') !== playerNames.join('|')) {
+    playerNames = names; resetGame();
+  }
   if (names.join('|') !== rawState.names.join('|')) { rawState.names = names; if (modes.length) updateControls(); }
   const cal = d.calibration, nCal = ps.filter(p => p.calibrated).length;
   calEl.classList.toggle('on', cal.active);
@@ -277,7 +366,7 @@ function sendSimulate() {
   send({ type: 'simulate', on: simMode !== 'off', drive: simMode === 'cursor' ? [pointer[0], pointer[1]] : null });
 }
 function setSimMode(v) {
-  simMode = v;
+  simMode = v; resetGame(); pairSeen = -1e9;
   $('simBtn').textContent = 'Simulate: ' + { off: 'Off', random: 'Random', cursor: 'Cursor' }[v] + ' ▾';
   $('simBtn').classList.toggle('on', v !== 'off');
   sendSimulate();
@@ -289,11 +378,12 @@ addEventListener('pointermove', e => {
 function updateSignal(t) {
   if (simMode === 'cursor') {
     T.a = pointer[0]; T.b = pointer[1]; T.sync = (pointer[0] + pointer[1]) / 2;
-  } else if (simMode === 'random' || !live) {  // also when there is no hub, so the page still shows something
+  } else if (simMode === 'random') {  // also when there is no hub, so the page still shows something
     T.a = .5 + .45 * Math.sin(t * .23) * Math.cos(t * .071 + 1);
     T.b = .5 + .45 * Math.sin(t * .19 + 2) * Math.cos(t * .053);
     T.sync = .5 + .5 * Math.sin(t * .11 + 4);
   }
+  if (simMode === 'off' && (!live || !players.length)) T.a = T.b = T.sync = 0;
   for (const k in S) S[k] += (T[k] - S[k]) * .08;
 }
 
@@ -385,8 +475,10 @@ void main(){
 }`;
 
 const FS_TUG = HEAD + `
+uniform float Twin;
 void main(){
   vec2 uv=UV();float asp=R.x/min(R.x,R.y),span=asp-.35;
+  uv.y+=Twin*.25*R.y/min(R.x,R.y);
   vec2 bp=vec2(PX*span,0.);float d=length(uv-bp);
   vec3 oc=mix(CA,CB,PX*.5+.5);
   vec3 col=oc*.06/(d+.012)+vec3(1.)*.0012/(d*d+.0006);
@@ -395,7 +487,10 @@ void main(){
   float sl=noise(vec2(uv.y*5.,uv.x*2.+T*1.6)),sr=noise(vec2(uv.y*5.,uv.x*2.-T*1.6));
   float wl=exp(-(uv.x+asp)*mix(6.,1.6,A))*(.35+sl)*(.3+1.5*A);
   float wr=exp(-(asp-uv.x)*mix(6.,1.6,B))*(.35+sr)*(.3+1.5*B);
-  col+=CA*wl+CB*wr;
+  col+=(CA*wl+CB*wr)*(1.-.8*Twin);
+  float posts=abs(abs(uv.x)-span);
+  col+=mix(CA,CB,step(0.,uv.x))*exp(-posts*120.)*(1.-smoothstep(.07,.1,abs(uv.y)));
+  col+=vec3(.6)*exp(-abs(uv.x)*160.)*(1.-smoothstep(.025,.045,abs(uv.y)));
   col+=vec3(.02,.03,.05)*fbm(uv*2.+T*.04);
   o=vec4(tone(col*1.3),1.);
 }`;
@@ -458,7 +553,8 @@ $('tugSlider').addEventListener('input', () => { try { localStorage.setItem('tug
 let playerNames = [];
 // Short device names for the two sides when exactly two headsets play, e.g. "Enobio32" vs "Muse".
 function sideNames() {
-  if (single) return ['You', 'Baseline'];
+  if (single) return [shortName(playerNames[0]) || 'You', 'Baseline'];
+  if (playerNames.length > 2 && simMode === 'off') return ['Team A', 'Team B'];
   if (playerNames.length !== 2 || simMode !== 'off') return ['A', 'B'];
   return playerNames.map(shortName);
 }
@@ -499,39 +595,127 @@ function chime(pan) {
 }
 // How loud a side's tone is: nothing at or below rest (0.5), full well above it.
 const swell = v => Math.min(1, Math.max(0, (v - .5) / .4)) ** 1.5;
-function updateSound(paused) {
-  const now = performance.now();
+// Compass uses pitch as well as stereo so a single speaker still conveys direction.
+let soundMode = 'Off', nextBeat = 0, volume = .42;
+function strike(hz, pan, gain, duration) {
+  const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain(), p = actx.createStereoPanner();
+  o.frequency.value = hz; p.pan.value = pan;
+  g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(gain,t+.012);
+  g.gain.exponentialRampToValueAtTime(.0001,t+duration);
+  o.connect(g).connect(p).connect(snd.n.out); o.start(t); o.stop(t+duration+.01);
+}
+function missingSignal() {
+  if (simMode !== 'off') return '';
+  if (!live || performance.now() - lastPacket > 1800) return 'Waiting for live data';
+  if (tugPause.startsWith('Paused')) return tugPause;
+  if (!players.length) return 'Waiting for headsets';
+  return '';
+}
+function updateSound() {
+  const now = performance.now(), m = modes[mode];
   if (!snd.n || now < snd.next) return;
-  snd.next = now + 80;
-  const t = actx.currentTime, set = (param, v, tc = .25) => param.setTargetAtTime(v, t, tc);
-  const playing = snd.on && modes[mode].tug;
-  set(snd.n.out.gain, playing ? (paused ? .05 : .5) : 0, .4);
-  set(snd.n.a.g.gain, .45 * swell(S.a));
-  set(snd.n.b.g.gain, single ? 0 : .45 * swell(S.b));
-  const x = Math.max(-1, Math.min(1, U.PX));
-  set(snd.n.orb.p.pan, x * .9, .1);
-  set(snd.n.orb.oscs[0].frequency, 330 * 2 ** Math.abs(x), .1);
-  set(snd.n.orb.g.gain, flash ? 0 : .05 + .1 * Math.abs(x), .1);
+  snd.next = now + 50;
+  const t = actx.currentTime, set = (param, v, tc = .12) => param.setTargetAtTime(v, t, tc);
+  const playing = snd.on && !document.hidden && !m.overlay && !missingSignal() &&
+    (simMode !== 'off' || (!calibrating && !(m.tug && tugPause) && !(m.pair && together.note)));
+  const {out,a,b,orb} = snd.n;
+  set(out.gain, playing ? volume : 0, .035);
+  const classic = soundMode === 'Tones', x = Math.max(-1, Math.min(1, U.PX));
+  // The Brain and Network views render one stream, even in paired play.
+  const focused = m.brain && simMode === 'off' && players.find(p => p.name === BR.info?.headset);
+  const level = m.pair ? S.sync : focused ? focused.levels[markerEl.value] : S.a;
+  const gain = v => m.tug ? .45 * swell(v) : .035 + .21 * v;
+  set(a.g.gain, classic ? gain(level) : 0);
+  set(a.p.pan, m.pair || m.brain || (single && !m.tug) ? 0 : -.85);
+  set(b.g.gain, classic && !single && !m.pair && !m.brain ? gain(S.b) : 0);
+  set(orb.p.pan, x * .9);
+  set(orb.oscs[0].frequency, 330 * 2 ** Math.abs(x));
+  set(orb.g.gain, classic && m.tug && !flash ? .05 + .1 * Math.abs(x) : 0);
+  if (!playing || classic || t < nextBeat) return;
+  if (m.tug) {
+    if (flash) return;
+    const distance = Math.abs(x);
+    strike(distance < .04 ? 330 : x < 0 ? 196 : 587.33,
+      distance < .04 ? 0 : Math.sign(x)*.9, .24, .32);
+    nextBeat = t + .94 - .76 * distance;
+  } else {
+    const one = single || m.pair || m.brain;
+    strike(196 * 2 ** level, one ? 0 : -.85, .23, .55);
+    if (!one) strike(440 * 2 ** S.b, .85, .19, .55);
+    nextBeat = t + .72;
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  if (snd.n && document.hidden) snd.n.out.gain.setTargetAtTime(0,actx.currentTime,.025);
+});
+function selectSound(name) {
+  soundMode = name; snd.on = name !== 'Off'; nextBeat = snd.next = 0;
+  if (snd.on) { if (!snd.n) snd.n = soundNodes(); actx.resume(); }
+  else if (snd.n) snd.n.out.gain.setTargetAtTime(0,actx.currentTime,.02);
+  $('tugSound').textContent = 'Sound · ' + name + ' ▾';
+  $('tugSound').classList.toggle('on', snd.on);
 }
 $('tugSound').onclick = () => {
-  snd.on = !snd.on;
-  if (snd.on) { if (!snd.n) snd.n = soundNodes(); actx.resume(); }
-  $('tugSound').textContent = 'Sound: ' + (snd.on ? 'On' : 'Off');
-  $('tugSound').classList.toggle('on', snd.on);
+  const tug = modes[mode].tug, one = modes[mode].pair || modes[mode].brain || single;
+  const source = modes[mode].pair ? 'Together level' : modes[mode].brain ? 'Displayed headset marker' : single ? 'Your marker' : 'Left and right markers';
+  const options = [
+    ['Off', 'Mute feedback.'],
+    ['Tones', tug ? 'Original mix. Each side swells above rest. The hum follows the orb and rises near either goal.' :
+      source + (one ? ' controls loudness. ' : ' control loudness. ') + (one ? 'Listen in the center.' : 'Low tone left, high tone right.')],
+    ['Compass', tug ? 'Low taps mean left, high taps mean right. Center is a middle note. Faster taps mean closer to a goal.' :
+      source + (one ? ' controls pitch.' : ' control pitch.') + ' Higher means stronger.' + (one ? '' : ' Low register left, high register right.')]
+  ];
+  openMenu($('tugSound'), options.map(([label,help]) => ({label,help,on:soundMode === label,pick:()=>selectSound(label)})), menu => {
+    const label = document.createElement('label'), slider = document.createElement('input');
+    label.textContent = 'Volume'; slider.type = 'range'; slider.min = 0; slider.max = 1; slider.step = .01;
+    slider.value = volume; slider.oninput = () => volume = +slider.value;
+    label.append(slider); menu.append(label);
+  });
 };
-function stepTug() {
-  const paused = simMode === 'off' && live && tugPause;
-  if (paused) { bv = 0; flash = 0; if (Math.abs(U.PX) >= 1) U.PX = 0; }
-  else if (flash > 0) { if (--flash === 0) { U.PX = 0; bv = 0; } }
+
+let twin = true;
+function fieldButton() { $('arena').textContent = (twin ? 'Twin galaxies' : 'Classic field') + ' ▾'; }
+fieldButton();
+$('arena').onclick = () => openMenu($('arena'), [
+  {label:'Twin galaxies', on:twin, help:'A stronger marker gathers the stars on that side.', pick:()=>{ twin=true; fieldButton(); }},
+  {label:'Classic field', on:!twin, help:'Orb and goals only.', pick:()=>{ twin=false; fieldButton(); }}
+], menu => {
+  const guide = document.createElement('div'); guide.className = 'guide';
+  guide.textContent = (single ? 'You pull left above your resting level and right below it. The right galaxy stays at rest.' :
+    'Each side pulls toward its own goal. The higher level relative to personal rest wins the pull.') +
+    ' Rest is 50. Eyes closed can change alpha, but only the measured level moves the orb. Progress measures distance from center. A chime marks a goal.';
+  menu.append(guide);
+});
+function resetGame() {
+  U.PX = bv = flash = score[0] = score[1] = 0;
+  S.a = T.a; S.b = T.b;
+}
+markerEl.addEventListener('change', resetGame);
+function stepTug(dt) {
+  const paused = missingSignal() || (simMode === 'off' && (calibrating ? 'Calibrating' : tugPause));
+  const right = single ? .5 : S.b, delta = right - S.a;
+  const frames = dt * 60;
+  if (paused) { bv = flash = 0; if (Math.abs(U.PX) >= 1) U.PX = 0; }
+  else if (flash > 0) { flash = Math.max(0, flash - frames); if (!flash) U.PX = bv = 0; }
   else {
-    bv += ((single ? .5 : S.b) - S.a) * tugPush(); bv *= .97; U.PX += bv;
+    // Keep the original 60 Hz terminal speed. Brake immediately on a tie or reversal.
+    if (bv * delta <= 0) bv = 0;
+    bv += (delta * tugPush() * .97 / .03 - bv) * (1 - .97 ** frames);
+    U.PX += bv * frames;
     if (Math.abs(U.PX) >= 1) { U.PX = Math.sign(U.PX); score[U.PX < 0 ? 0 : 1]++; flash = 90; chime(U.PX * .85); }
   }
-  updateSound(paused);
   U.F = flash ? Math.sin(flash * .3) ** 2 : 0;
-  const [nl, nr] = sideNames();
-  hud.l.textContent = nl + '  ' + score[0]; hud.r.textContent = score[1] + '  ' + nr;
-  hud.c.textContent = paused ? paused : flash ? `${U.PX < 0 ? nl : nr} score${single && U.PX < 0 ? '' : 's'}` : '';
+  const [nl, nr] = sideNames(), pct = Math.floor(Math.abs(U.PX)*100);
+  const leftGoal = U.PX < 0;
+  const side = leftGoal ? 'left goal' : 'right goal';
+  const points = v => paused ? '—' : 'Level ' + (v*100).toFixed(1);
+  hud.l.textContent = '← ' + nl + '   ·   ' + score[0] + '\n' + points(S.a);
+  hud.r.textContent = score[1] + '   ·   ' + nr + ' →\n' + points(right);
+  hud.c.textContent = paused || (flash ? (leftGoal ? nl : nr) + ' wins' :
+    pct ? (leftGoal ? '← ' : '') + pct + '% toward ' + side + (leftGoal ? '' : ' →') : 'Center');
+  hud.b.textContent = paused ? (paused.includes('clean signal') ? 'Open Headsets to check sensor contact' : '') : flash ? '' :
+    (Math.abs(delta) < .0005 ? 'Even pull' : delta < 0 ? '← Pulling left' : 'Pulling right →') +
+    '\n' + markerEl.selectedOptions[0].textContent + '   ·   Rest 50';
 }
 let galPB = 0;  // the right-hand galaxy's own flow phase
 function stepGalaxy() {
@@ -578,8 +762,8 @@ function setup() {
     { name: 'Aurora', ...full(FS_AURORA),
       hint: 'Team A high: slow, cool, silky. Low: fast, warm, turbulent. Team B sets the brightness; being above rest together adds gold.' },
     { name: 'Tug of war', ...full(FS_TUG), step: stepTug, tug: true,
-      hint: 'The team further above its own resting level pulls the orb to its side. Calibrate first. The game pauses while a side has no clean signal. Sound On lets you play with your eyes closed: your own tone, in your ear (A left, B right), swells as you rise above rest; the orb hums from where it is and rises in pitch near a goal; a chime marks a goal.',
-      solo: 'You against your own baseline: hold the marker above your resting level to pull the orb to your side. Calibrate first. With Sound On, a tone swells as you rise above rest and the orb hums from where it is, so you can play with your eyes closed.' },
+      hint: 'The team further above its own resting level pulls the orb to its side. Calibrate first. The game pauses while a side has no clean signal. Choose Compass for low taps on the left and high taps on the right. Faster taps mean closer to a goal.',
+      solo: 'You against your own baseline: hold the marker above your resting level to pull the orb to your side. Calibrate first. Choose Tones or Compass in Sound for eyes-closed play.' },
     { name: 'Synchrony', ...full(FS_SYNC), step: stepSync, pair: true,
       hint: 'Two brains as two rings. When you are both above your own resting level at the same time they drift closer, turn gold and a bridge forms. The lines below compare your signals with chance. A shared cause, such as closing your eyes together, also counts.' },
     { name: 'Brain', custom: drawBrain, brain: true,
@@ -594,7 +778,8 @@ function setup() {
       hint: 'Team A smooths the pattern, Team B zooms and adds rings, being above rest together shifts the colour.' },
   ];
 }
-function draw(m, t) {
+function draw(m, t, backdrop = false) {
+  if (m.tug && twin) draw(modes.find(view => view.stars), t, true);
   const p = m.prog;
   gl.useProgram(p);
   const u = n => p.loc[n] !== undefined ? p.loc[n] : (p.loc[n] = gl.getUniformLocation(p, n));
@@ -606,22 +791,25 @@ function draw(m, t) {
     gl.clearColor(.02, .024, .04, 1); gl.clear(gl.COLOR_BUFFER_BIT);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
     gl.bindVertexArray(starVao);
-    if (single) { gl.uniform1f(u('Z'), 1); gl.drawArrays(gl.POINTS, 0, N_STARS); }
+    if (single && !backdrop) { gl.uniform1f(u('Z'), 1); gl.drawArrays(gl.POINTS, 0, N_STARS); }
     else {
       // Two players: one galaxy each, side by side. Each follows only its own side's marker,
       // in its own colours when calm (blue on the left, mint green on the right); both scatter into warm orange.
       const half = Math.floor(W / 2);
-      for (const [x, w, a, hue, ph] of [[0, half, S.a, 0, U.PA], [half, W - half, S.b, 3, galPB]]) {
-        gl.viewport(x, 0, w, H);
+      for (const [x, w, a, hue, ph] of [[0, half, S.a, 0, U.PA], [half, W - half, backdrop && single ? .5 : S.b, backdrop ? 1 : 3, galPB]]) {
+        const height = backdrop ? Math.floor(H*.61) : H;
+        gl.viewport(x, backdrop ? Math.floor(H*.31) : 0, w, height);
         // Z: smaller in a narrow half, so the galaxy isn't cut off at the middle.
-        gl.uniform2f(u('R'), w, H); gl.uniform1f(u('Z'), Math.min(1, w / H));
+        gl.uniform2f(u('R'), w, height); gl.uniform1f(u('Z'), Math.min(1, w / height));
         gl.uniform1f(u('A'), a); gl.uniform1f(u('B'), hue); gl.uniform1f(u('PA'), ph);
         gl.drawArrays(gl.POINTS, 0, N_STARS / 2);
       }
       gl.viewport(0, 0, W, H);
     }
   } else {
-    gl.disable(gl.BLEND);
+    if (m.tug) gl.uniform1f(u('Twin'), twin ? 1 : 0);
+    if (m.tug && twin) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE); }
+    else gl.disable(gl.BLEND);
     gl.bindVertexArray(emptyVao); gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 }
@@ -693,9 +881,9 @@ function drawCheck() {
     return;
   }
   stepTest();
-  if (rawState.names.length > 1) {
+  if (rawState.names.length) {
     og.textAlign = 'right'; og.fillStyle = '#e8e8f0'; og.font = '600 16px system-ui';
-    og.fillText(chk.shown, Rr, top + 4);
+    og.fillText(shortName(chk.shown), Rr, top + 4);
   }
   const th = H * .28, ty = top + th / 2;
   if (test.on || test.result) {
@@ -960,7 +1148,7 @@ function drawLabels() {
   });
   const nGood = BR.good.filter(Boolean).length;
   lg.textAlign = 'left'; lg.font = '12px system-ui'; lg.fillStyle = 'rgba(232,232,240,.6)';
-  lg.fillText(`${BR.info.headset} · ${nGood}/${BR.n} electrodes clean · bonds: ${BR.info.band} ${BR.info.measure === 'lag' ? 'lagged locking' : 'phase locking'} · glow: ${BR.info.power_band} strength`, 16, infoY());
+  lg.fillText(`${shortName(BR.info.headset)} · ${nGood}/${BR.n} electrodes clean · bonds: ${BR.info.band} ${BR.info.measure === 'lag' ? 'lagged locking' : 'phase locking'} · glow: ${BR.info.power_band} strength`, 16, infoY());
 }
 function drawBrain(t) {
   if (!BR.drag) BR.yaw += .0022;
@@ -1007,8 +1195,9 @@ function updateControls() {
   $('m2wrap').hidden = !(single || brain);
   $('measureWrap').hidden = !brain;
   const raw = modes.length && !!modes[mode].raw;
-  $('tugSpeed').hidden = $('tugReset').hidden = $('tugSound').hidden = !(modes.length && modes[mode].tug);
-  $('rawFilter').hidden = !raw; $('rawHead').hidden = !((raw || (modes.length && modes[mode].test)) && rawState.names.length > 1);
+  $('tugSound').hidden = !!(modes[mode]?.raw || modes[mode]?.test);
+  $('tugSpeed').hidden = $('tugReset').hidden = $('arena').hidden = !(modes.length && modes[mode].tug);
+  $('rawFilter').hidden = !raw; $('rawHead').hidden = !((raw || (modes.length && modes[mode].test)) && rawState.names.length > 0);
   sendRaw();
   lab.style.display = brain ? 'block' : 'none';
   sendConn();
@@ -1214,7 +1403,7 @@ function drawNetwork() {
   }
   const nGood = BR.good.filter(Boolean).length;
   lg.textAlign = 'left'; lg.font = '12px system-ui'; lg.fillStyle = 'rgba(232,232,240,.6)';
-  lg.fillText(`${BR.info.headset} · ${nGood}/${BR.n} electrodes clean · lines: ${BR.info.band} ${BR.info.measure === 'lag' ? 'lagged locking' : 'phase locking'} · node size: ${BR.info.power_band} strength`, 16, infoY());
+  lg.fillText(`${shortName(BR.info.headset)} · ${nGood}/${BR.n} electrodes clean · lines: ${BR.info.band} ${BR.info.measure === 'lag' ? 'lagged locking' : 'phase locking'} · node size: ${BR.info.power_band} strength`, 16, infoY());
 }
 
 // ---- Raw signal: every channel of one headset as a scrolling trace ----
@@ -1274,7 +1463,7 @@ function drawRaw() {
     }
   });
   og.textAlign = 'left'; og.font = '12px system-ui'; og.fillStyle = 'rgba(232,232,240,.6)';
-  og.fillText(`${v.headset} · ${v.fs.toFixed(0)} samples per second · ${v.filtered ? 'filtered to 1–45 Hz, mains hum removed' : 'unfiltered'}`, L, top - 18);
+  og.fillText(`${shortName(v.headset)} · ${v.fs.toFixed(0)} samples per second · ${v.filtered ? 'filtered to 1–45 Hz, mains hum removed' : 'unfiltered'}`, L, top - 18);
 }
 
 // ---- UI ----
@@ -1285,6 +1474,11 @@ function hintFor(mm) {
 }
 function setMode(i) {
   mode = i;
+  document.title = modes[i].name + ' — Mind Gym';
+  const hash = '#' + modes[i].name.toLowerCase().replace(/[^a-z]+/g, '-');
+  if (location.hash !== hash && (i || location.hash)) history.replaceState(null, '', hash);
+  document.body.classList.toggle('match', !!modes[i].tug);
+  closeMenu();
   for (const k in hud) hud[k].textContent = '';
   document.body.classList.remove('twoGal');
   modes.forEach((m, j) => { m.btn.classList.toggle('on', j === mode); m.btn.hidden = single && !!m.pair; });
@@ -1298,17 +1492,23 @@ function fullscreen() {
 // Pill menus: a rounded button that opens a small list, in place of native dropdowns.
 let openMenuEl = null;
 function closeMenu() { if (openMenuEl) { openMenuEl.remove(); openMenuEl = null; place(); } }
-function openMenu(anchor, items) {
+function openMenu(anchor, items, extra) {
   const was = openMenuEl && openMenuEl.anchor === anchor;
   closeMenu();
   if (was) return;
   const menu = document.createElement('div'); menu.className = 'menu'; menu.anchor = anchor;
   for (const it of items) {
     const b = document.createElement('button'); b.textContent = it.label; b.classList.toggle('on', !!it.on);
+    if (it.help) {
+      const detail = document.createElement('small');
+      detail.textContent = it.help; b.append(detail);
+    }
     b.onclick = () => { closeMenu(); it.pick(); };
     menu.append(b);
   }
+  if (extra) extra(menu);
   document.body.append(menu);
+  menu.style.maxHeight = Math.max(110, anchor.getBoundingClientRect().top - 32) + 'px';
   const r = anchor.getBoundingClientRect();
   menu.style.left = Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8)) + 'px';
   menu.style.bottom = (innerHeight - r.top + 8) + 'px';
@@ -1332,13 +1532,18 @@ $('simBtn').onclick = () => openMenu($('simBtn'), [
 ]);
 $('rawFilter').onclick = () => { rawState.filtered = !rawState.filtered; $('rawFilter').textContent = 'Filter: ' + (rawState.filtered ? 'On' : 'Off'); $('rawFilter').classList.toggle('on', !rawState.filtered); sendRaw(); };
 $('rawHead').onclick = () => openMenu($('rawHead'), rawState.names.map(nm => modes[mode].test
-  ? { label: nm, on: nm === chk.shown, pick: () => { chk.name = nm; resetCheck(nm); } }
-  : { label: nm, on: nm === (rawState.view && rawState.view.headset), pick: () => { rawState.headset = nm; sendRaw(); } }));
-$('tugReset').onclick = () => { U.PX = 0; bv = 0; flash = 0; score[0] = score[1] = 0; };
+  ? { label: shortName(nm), on: nm === chk.shown, pick: () => { chk.name = nm; resetCheck(nm); } }
+  : { label: shortName(nm), on: nm === (rawState.view && rawState.view.headset), pick: () => { rawState.headset = nm; sendRaw(); } }));
+$('tugReset').onclick = resetGame;
 $('barsBtn').onclick = () => { barsOn.checked = !barsOn.checked; toggleBars(); };
 
 // In full screen the top bar and bottom panel show only while the cursor is near them.
 const panel = $('panel');
+const bounds = new ResizeObserver(() => {
+  document.body.style.setProperty('--belowNav', (topBar.getBoundingClientRect().bottom + 12) + 'px');
+  document.body.style.setProperty('--abovePanel', (panel.offsetHeight + 26) + 'px');
+});
+bounds.observe(panel); bounds.observe(topBar);
 let idleTimer, lastY = -1;
 function place(e) {
   if (e) lastY = e.clientY;
@@ -1352,6 +1557,7 @@ function place(e) {
 addEventListener('mousemove', place);
 addEventListener('fullscreenchange', () => { lastY = innerHeight / 2; place(); });
 addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeMenu();
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
   if (e.key === 'f') fullscreen();
   if (e.key === 'm') { barsOn.checked = !barsOn.checked; toggleBars(); }
@@ -1367,7 +1573,7 @@ function frame(now) {
   U.PA += dt * (.3 + 1.6 * (1 - S.a)); galPB += dt * (.3 + 1.6 * (1 - S.b));
   const m = modes[mode];
   if (m.step) m.step(dt);
-  if (!m.tug && snd.n) updateSound(true);
+  updateSound();
   if (m.overlay) m.overlay(); else if (W > 0 && H > 0) m.custom ? m.custom(t) : draw(m, t);
   requestAnimationFrame(frame);
 }
@@ -1388,9 +1594,9 @@ if (!gl) {
   topBar.appendChild(fs);
   addEventListener('resize', resize);
   const slug = s => s.toLowerCase().replace(/[^a-z]+/g, '-');
-  const fromHash = () => { const i = modes.findIndex(m => slug(m.name) === location.hash.slice(1)); if (i >= 0) setMode(i); };
+  const fromHash = () => setMode(Math.max(0, modes.findIndex(m => slug(m.name) === location.hash.slice(1))));
   addEventListener('hashchange', fromHash);
-  resize(); setMode(0); fromHash();
+  resize(); fromHash();
   // Demo links: ?simulate=random (or cursor) starts without hardware, ?bars shows the metric bars.
   const query = new URLSearchParams(location.search);
   if (['random', 'cursor'].includes(query.get('simulate'))) setSimMode(query.get('simulate'));

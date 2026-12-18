@@ -108,7 +108,7 @@ the metric bars.
 |---|---|
 | Galaxy | With two or more headsets, one galaxy per side, side by side (blue left, mint right), each following only its own side's marker. With one headset, a single galaxy |
 | Aurora, Kaleidoscope | Ambient visuals driven by the chosen marker |
-| Tug of war | The side further above its own resting level pulls the orb. Needs calibration, and pauses while a side has no clean signal. Has an orb-speed slider, a reset button and a Sound button for playing with eyes closed: each side's tone (A left ear, B right) swells as that side rises above rest, the orb hums from where it is and rises in pitch near a goal, and a chime marks a goal |
+| Tug of war | Choose Twin galaxies or Classic field. The orb moves toward the stronger side. Calibrate first. |
 | Synchrony | Two headsets: how far both are above their own rest at the same time. Below it, two measures compared with chance: rising and falling together, and phase locking (experimental) |
 | Brain | 3D fibre-tract brain; bright bonds are synchrony between electrode pairs |
 | Network | The same bonds on a brain from above, from the side, and on a ring grouped by lobe |
@@ -131,6 +131,35 @@ side B.
 
 You can link straight to a view, for example
 <http://localhost:8765/#tug-of-war>.
+
+## Playing with sound (1.1)
+
+Open `/#tug-of-war`. Use **Headsets** to name each stream in this browser.
+Names do not reorder players. Check each sensor before calibration. A check
+means the game accepts that channel, not that the headset measured impedance.
+If both ear channels fail, the game can use the forehead channels instead.
+Recalibrate after a major fit change.
+
+**Twin galaxies** shows each side's level, with rest at 50. The center readout
+shows progress from center to goal. The lower arrow shows the current pull.
+These can point in opposite directions when a player stages a comeback.
+In solo play the left side is yours and the right stays at 50.
+Use the field menu to switch to Classic without resetting the score.
+
+Sound starts off. The Sound menu includes volume and a guide for each view.
+
+- **Tones** keeps the original side tones, moving hum and goal chime in Tug of war.
+- **Compass** plays low taps on the left, a middle note at center and high taps
+  on the right. Taps accelerate toward either goal. Pitch also works in mono.
+- In visualizers, Tones follows level with loudness and Compass with pitch.
+  Synchrony uses the shared level. Brain and Network follow the displayed
+  headset's marker. Diagnostic views mute this feedback.
+
+Smoke check without hardware on a separate hub: open
+`/?simulate=cursor#tug-of-war`. Move bottom right for a strong left player,
+then top left for a strong right player. Check the pull reverses before the
+orb crosses center. Switch fields and sound modes. Turn simulation off and
+check play pauses without a signal.
 
 ## How it works
 
