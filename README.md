@@ -83,6 +83,17 @@ asks the first time. To skip the search, pass the address:
 The hub reads the channel names from the stream, keeps TP9, AF7, AF8 and TP10,
 and ignores the four auxiliary inputs.
 
+## Connecting an older Muse (Muse S Gen 1 / Gen 2, Muse 2)
+
+OpenMuse only supports the Athena. Older headbands use
+[muselsl](https://github.com/alexandrebarachant/muse-lsl) instead:
+
+    uv venv --python 3.12 .venv-muse-gen2
+    uv pip install --python .venv-muse-gen2/bin/python muselsl "bitstring<5"
+
+(`bitstring` 5 breaks muselsl 2.5.3.) Then run `./start_muse_gen2.command` for one
+headband, or `./start_two_muses.command` for two.
+
 ## Using it
 
 ![The Mind Gym app: views along the top, controls along the bottom, metric bars on the right](docs/app.png)
@@ -95,9 +106,10 @@ the metric bars.
 
 | View | What it shows |
 |---|---|
-| Galaxy, Aurora, Kaleidoscope | Ambient visuals driven by the chosen marker |
-| Tug of war | The side holding the higher marker pulls the orb. Has an orb-speed slider and a reset button |
-| Synchrony | Two headsets: phase locking between them |
+| Galaxy | With two or more headsets, one galaxy per side, side by side (blue left, mint right), each following only its own side's marker. With one headset, a single galaxy |
+| Aurora, Kaleidoscope | Ambient visuals driven by the chosen marker |
+| Tug of war | The side further above its own resting level pulls the orb. Needs calibration, and pauses while a side has no clean signal. Has an orb-speed slider, a reset button and a Sound button for playing with eyes closed: each side's tone (A left ear, B right) swells as that side rises above rest, the orb hums from where it is and rises in pitch near a goal, and a chime marks a goal |
+| Synchrony | Two headsets: how far both are above their own rest at the same time. Below it, two measures compared with chance: rising and falling together, and phase locking (experimental) |
 | Brain | 3D fibre-tract brain; bright bonds are synchrony between electrode pairs |
 | Network | The same bonds on a brain from above, from the side, and on a ring grouped by lobe |
 | Raw signal | Every channel of one headset as a live trace |
@@ -124,8 +136,8 @@ You can link straight to a view, for example
 
 - `hub.py`  discovers every LSL stream of type `EEG`, at any sampling rate.
   Each channel is band-limited to 1-45 Hz with 50/60 Hz notches; saturated,
-  flat or noisy channels are dropped. It computes band powers, LZC, phase
-  locking between headsets on a shared LSL clock, and phase locking between
+  flat or noisy channels are dropped. It computes band powers, LZC, chance-corrected
+  synchrony between headsets on a shared LSL clock, and phase locking between
   the electrodes of one headset, then pushes results to the page over a
   websocket ten times a second.
 - `layouts.py`  electrode names, approximate 3D positions, and which channels
@@ -140,9 +152,12 @@ keyed by channel count.
 
 ## Limitations
 
-- Calibration is kept in memory: it is lost when the hub restarts or a headset
-  reconnects.
-- Synchrony between Bluetooth headsets is trustworthy for slow rhythms only;
+- Calibration is kept in memory: it survives a headset dropping out and returning, but
+  not a restart of the hub. Recalibrate if the headband was moved.
+- Synchrony says that two signals changed together, not that two brains communicate:
+  a shared cause, such as closing the eyes together, also counts. "Rising and falling
+  together" finds strong links only.
+- Phase locking between Bluetooth headsets is trustworthy for slow rhythms only;
   the unknown per-device delay shifts the phase angle but not the locking
   score.
 - The brain shapes and background fibres in Brain and Network are drawn for
