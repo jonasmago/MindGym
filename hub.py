@@ -58,6 +58,11 @@ def clean_filter(fs):
     return np.vstack(parts)
 
 
+def clipped(w):
+    """Channels stuck at the end of the amplifier's range, over and over: no skin contact."""
+    return ((w == w.max(axis=0)) | (w == w.min(axis=0))).mean(axis=0) > 0.05
+
+
 def level(value, lo, hi):
     return float(min(max((value - lo) / (hi - lo), 0.0), 1.0))
 
@@ -98,6 +103,7 @@ class Headset:
         self.buf = np.zeros((0, len(self.keep)))  # kept channels; the markers use only self.cols
         self.ts = np.zeros(0)
         self.fallback = False
+        self.ok = None  # per kept channel: does it currently carry a usable signal
         self.good = 0  # how many of the chosen channels currently carry a usable signal
         self.last_seen = time.time()
         self.smooth = None
@@ -131,10 +137,11 @@ class Headset:
         if len(self.buf) < n + self.n(PAD_SECONDS):
             return None
         w = self.buf[-(n + self.n(PAD_SECONDS)):]
-        railed = np.abs(w).max(axis=0) >= RAIL
+        railed = (np.abs(w).max(axis=0) >= RAIL) | clipped(w)
         w = sosfiltfilt(self.sos, w - w.mean(axis=0), axis=0)[-n:]
         sd = w.std(axis=0)
         ok = ~railed & (sd > MIN_SD) & (sd < MAX_SD)
+        self.ok = ok
         pick = np.zeros(len(ok), bool)
         pick[self.cols] = True
         self.good = int((ok & pick).sum())
@@ -466,6 +473,7 @@ class Hub:
                 "ready": raw is not None,
                 "calibrated": h.cal is not None,
                 "good": h.good, "channels": len(h.cols), "fs": h.fs, "fallback": h.fallback,
+                "sensors": dict(zip(h.layout.names, h.ok.tolist())) if h.layout and h.ok is not None else {},
                 "check": h.check(),
                 "raw": raw or {},
                 "levels": h.levels(raw),

@@ -130,6 +130,12 @@ function toggleBars() {
   try { localStorage.setItem('bars', barsOn.checked ? '1' : '0'); } catch (e) {}
 }
 barsOn.addEventListener('change', toggleBars); toggleBars();
+// Which sensors are clean, by name. Devices with many sensors only get the count the markers use.
+function sensorText(p) {
+  const all = Object.entries(p.sensors || {}), bad = all.filter(s => !s[1]).map(s => s[0]);
+  if (!all.length || all.length > 8) return `${p.good}/${p.channels} main channels clean`;
+  return `${all.length - bad.length}/${all.length} sensors clean${bad.length ? ' (check ' + bad.join(', ') + ')' : ''}`;
+}
 function drawBars(ps) {
   if (!barsOn.checked) return;
   const sig = ps.map(p => p.name).join('|');
@@ -148,7 +154,7 @@ function drawBars(ps) {
     barsEl.append(note);
   }
   ps.forEach((p, i) => {
-    $('bh' + i).textContent = `${p.name} · ${p.ready ? (p.fallback ? 'main channels noisy, using the others' : `${p.good}/${p.channels} channels clean`) : 'no clean signal'}${p.calibrated ? ' · calibrated' : ''}`;
+    $('bh' + i).textContent = `${p.name} · ${p.ready ? (p.fallback ? 'main channels noisy, using the others' : sensorText(p)) : 'no clean signal'}${p.calibrated ? ' · calibrated' : ''}`;
     for (const [k] of METRICS) {
       const row = $(`br${i}-${k}`);
       row.querySelector('.fill').style.width = (p.levels[k] * 100) + '%';
