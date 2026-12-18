@@ -107,8 +107,8 @@ the metric bars.
 | View | What it shows |
 |---|---|
 | Galaxy, Aurora, Kaleidoscope | Ambient visuals driven by the chosen marker |
-| Tug of war | The side holding the higher marker pulls the orb. Has an orb-speed slider and a reset button |
-| Synchrony | Two headsets: phase locking between them |
+| Tug of war | The side further above its own resting level pulls the orb. Needs calibration, and pauses while a side has no clean signal. Has an orb-speed slider and a reset button |
+| Synchrony | Two headsets: how far both are above their own rest at the same time. Below it, two measures compared with chance: rising and falling together, and phase locking (experimental) |
 | Brain | 3D fibre-tract brain; bright bonds are synchrony between electrode pairs |
 | Network | The same bonds on a brain from above, from the side, and on a ring grouped by lobe |
 | Raw signal | Every channel of one headset as a live trace |
@@ -135,8 +135,8 @@ You can link straight to a view, for example
 
 - `hub.py`  discovers every LSL stream of type `EEG`, at any sampling rate.
   Each channel is band-limited to 1-45 Hz with 50/60 Hz notches; saturated,
-  flat or noisy channels are dropped. It computes band powers, LZC, phase
-  locking between headsets on a shared LSL clock, and phase locking between
+  flat or noisy channels are dropped. It computes band powers, LZC, chance-corrected
+  synchrony between headsets on a shared LSL clock, and phase locking between
   the electrodes of one headset, then pushes results to the page over a
   websocket ten times a second.
 - `layouts.py`  electrode names, approximate 3D positions, and which channels
@@ -151,9 +151,12 @@ keyed by channel count.
 
 ## Limitations
 
-- Calibration is kept in memory: it is lost when the hub restarts or a headset
-  reconnects.
-- Synchrony between Bluetooth headsets is trustworthy for slow rhythms only;
+- Calibration is kept in memory: it survives a headset dropping out and returning, but
+  not a restart of the hub. Recalibrate if the headband was moved.
+- Synchrony says that two signals changed together, not that two brains communicate:
+  a shared cause, such as closing the eyes together, also counts. "Rising and falling
+  together" finds strong links only.
+- Phase locking between Bluetooth headsets is trustworthy for slow rhythms only;
   the unknown per-device delay shifts the phase angle but not the locking
   score.
 - The brain shapes and background fibres in Brain and Network are drawn for

@@ -14,6 +14,7 @@ import math
 import socket
 import time
 import webbrowser
+from collections import deque
 from pathlib import Path
 
 import numpy as np
@@ -24,17 +25,20 @@ from scipy.signal import butter, hilbert, iirnotch, sosfiltfilt, tf2sos, welch
 from layouts import LAYOUTS, layout_from_labels
 
 FS = 256               # shared rate that synchrony is computed at
-KEEP_SECONDS = 10      # history kept per headset
+KEEP_SECONDS = 66      # history kept per headset
 WIN_SECONDS = 2        # window for band power / complexity
-SYNC_SECONDS = 4       # window for synchrony
+PHASE_SECONDS = (60, 30)  # phase locking between headsets: preferred window, and the shortest accepted
+PHASE_Z = 3.0          # phase locking counts as above chance from this many standard deviations
+COMOVE_STEP = 2.0      # seconds between the samples used for "rising and falling together"
+COMOVE_SAMPLES = (90, 45)  # how many of those are kept (3 min), and the fewest needed (90 s)
 SMOOTH = 0.05          # per-update easing of the markers
 BANDS = {"delta": (1, 4), "theta": (4, 8), "alpha": (8, 13), "beta": (13, 30), "gamma": (30, 45)}
-# Raw marker value -> 0..1 level for the games. Fixed ranges for now;
-# a per-person calibration step should replace these.
+# Raw marker value -> 0..1 level for the games, until the person has calibrated.
 RANGES = {"delta": (0.1, 0.6), "theta": (0.1, 0.5), "alpha": (0.1, 0.8), "beta": (0.03, 0.3),
           "gamma": (0.0, 0.1), "lzc": (0.9, 1.3)}
-PLV_RANGE = (0.3, 0.95)
-ALPHA_SOS = butter(4, [8, 13], "bandpass", fs=FS, output="sos")
+# After calibration a level is the change from rest on a log scale, the same for everyone:
+# resting = 0.5, and doubling a rhythm's amplitude (four times the power) = 1.
+CAL_SPAN = math.log(4)
 HERE = Path(__file__).parent
 
 RAIL = 350000.0        # microvolts; beyond this the amplifier is saturated (electrode off)
@@ -99,7 +103,10 @@ class Headset:
         self.smooth = None
         self.check_smooth = None
         self.band_sos = {}
-        self.cal = None  # after calibration: {marker: (baseline mean, baseline sd)}
+        self.score_now = None     # latest marker scores (see scores()), not smoothed
+        self.score_smooth = None  # the same, smoothed
+        self.history = deque(maxlen=COMOVE_SAMPLES[0])  # score_now every COMOVE_STEP seconds
+        self.cal = None  # after calibration: {marker: (resting score, span from rest to the top)}
 
     def stream_labels(self, nch):
         try:
@@ -225,16 +232,17 @@ class Headset:
                 "good": (~railed & (sd > MIN_SD) & (sd < MAX_SD)).tolist()}
 
     def levels(self, raw):
-        """Raw marker values -> 0..1. Calibrated: the person's own baseline sits at
-        0.5 and +/-2.5 standard deviations span the full range. Otherwise fixed ranges."""
+        """Markers -> 0..1. Calibrated: change from the person's own rest (0.5).
+        Otherwise the raw value in a fixed range."""
         if not raw:
-            return {k: 0.5 for k in RANGES}
+            return {k: 0.5 for k in RANGES}  # "ready" is False then, and the games leave this headset out
         out = {}
         for k, (lo, hi) in RANGES.items():
             if self.cal and k in self.cal:
-                m, sd = self.cal[k]
-                lo, hi = m - 2.5 * sd, m + 2.5 * sd
-            out[k] = level(raw[k], lo, hi)
+                rest, span = self.cal[k]
+                out[k] = level(self.score_smooth[k], rest - span, rest + span)
+            else:
+                out[k] = level(raw[k], lo, hi)
         return out
 
     def pull(self):
@@ -245,16 +253,37 @@ class Headset:
             self.ts = np.concatenate([self.ts, ts])[-keep:]
             self.last_seen = time.time()
 
+    @staticmethod
+    def scores(f, p, raw):
+        """Each band against the rest of the signal, as a log ratio. Unlike a share of the
+        total, this has no ceiling, so the same relative rise counts the same for people
+        with weak and strong rhythms. Alpha is compared with its neighbours only (4-7 and
+        15-21 Hz, leaving a gap because strong alpha spills over): movement (slower) and
+        muscle (faster) then disturb it less."""
+        def power(lo, hi):
+            return float(p[(f >= lo) & (f < hi)].sum())
+        out = {}
+        for name, (lo, hi) in BANDS.items():
+            rest = power(4, 7) + power(15, 21) if name == "alpha" else power(1, 45) - power(lo, hi)
+            out[name] = math.log((power(lo, hi) + 1e-9) / (rest + 1e-9))
+        out["lzc"] = raw["lzc"]
+        return out
+
     def markers(self):
         x = self.signal(WIN_SECONDS)
         if x is None:
-            self.smooth = None
+            self.smooth = self.score_now = self.score_smooth = None
             return None
         f, p = welch(x, self.fs, nperseg=self.n(1))
         total = p[(f >= 1) & (f <= 45)].sum() or 1.0
         raw = {name: float(p[(f >= lo) & (f < hi)].sum() / total) for name, (lo, hi) in BANDS.items()}
         xc = x[::max(1, round(self.fs / FS))]  # complexity at a comparable rate for every device
         raw["lzc"] = lz_complexity("".join("1" if v else "0" for v in xc > np.median(xc)))
+        self.score_now = self.scores(f, p, raw)
+        if self.score_smooth is None:
+            self.score_smooth = self.score_now
+        else:
+            self.score_smooth = {k: v + SMOOTH * (self.score_now[k] - v) for k, v in self.score_smooth.items()}
         # A 2 s estimate is jumpy; ease it (time constant about 2 s at 10 updates/s).
         if self.smooth is None:
             self.smooth = raw
@@ -279,29 +308,52 @@ def open_headset(info):
         return None
 
 
-def synchrony(headsets):
-    """Alpha-band phase locking (PLV) and envelope correlation for every pair,
-    computed on a shared time grid built from the LSL timestamps."""
-    sig = {h.key: h.signal(SYNC_SECONDS + 1) for h in headsets}
-    ready = [h for h in headsets if sig[h.key] is not None]
-    if len(ready) < 2:
-        return []
-    t_end = min(h.ts[-1] for h in ready)
-    grid = t_end - SYNC_SECONDS + np.arange(SYNC_SECONDS * FS) / FS
+def phase_locking(a, b, band):
+    """Phase locking between two headsets in one band, corrected for chance.
+
+    Any two people with a similar rhythm look locked for a while. So the real value is
+    compared with the same two recordings slid against each other in time, where any lock
+    can only be chance. z = how far the real value stands above those, in standard
+    deviations. Returns None without a long enough clean stretch from both."""
+    for seconds in PHASE_SECONDS:
+        xa, xb = a.signal(seconds + 2), b.signal(seconds + 2)
+        if xa is not None and xb is not None:
+            break
+    else:
+        return None
+    t_end = min(a.ts[-1], b.ts[-1])
+    grid = t_end - seconds - 1 + np.arange((seconds + 1) * FS) / FS
+    if grid[0] < max(a.ts[-len(xa)], b.ts[-len(xb)]):  # the two recordings do not overlap for long enough
+        return None
+    sos = butter(4, BANDS[band], "bandpass", fs=FS, output="sos")
     trim = FS // 2
-    analytic = {}
-    for h in ready:
-        x = sig[h.key]
-        xi = np.interp(grid, h.ts[-len(x):], x)
-        analytic[h.key] = hilbert(sosfiltfilt(ALPHA_SOS, xi))[trim:-trim]
-    pairs = []
-    for i, a in enumerate(ready):
-        for b in ready[i + 1:]:
-            za, zb = analytic[a.key], analytic[b.key]
-            plv = float(np.abs(np.mean(np.exp(1j * (np.angle(za) - np.angle(zb))))))
-            aec = float(np.corrcoef(np.abs(za), np.abs(zb))[0, 1])
-            pairs.append({"a": a.name, "b": b.name, "plv": plv, "aec": aec})
-    return pairs
+    unit = []
+    for h, x in ((a, xa), (b, xb)):
+        z = hilbert(sosfiltfilt(sos, np.interp(grid, h.ts[-len(x):], x)))[trim:-trim]
+        unit.append(z / np.maximum(np.abs(z), 1e-12))
+    # phase locking at every possible time shift in one go
+    shifted = np.abs(np.fft.ifft(np.fft.fft(unit[0]) * np.conj(np.fft.fft(unit[1])))) / len(unit[0])
+    chance = shifted[2 * FS:-2 * FS]
+    z = (shifted[0] - chance.mean()) / max(chance.std(), 1e-3)
+    return {"plv": float(shifted[0]), "z": float(z), "above": bool(z > PHASE_Z), "seconds": seconds}
+
+
+def moving_together(a, b):
+    """Do two people's markers rise and fall together over the last minutes? For each
+    marker: r = correlation, and whether it beats 95% of time-shifted versions of itself."""
+    n = min(len(a.history), len(b.history))
+    rows = [(x, y) for x, y in zip(list(a.history)[-n:], list(b.history)[-n:]) if x and y] if n else []
+    out = {"seconds": len(rows) * COMOVE_STEP, "needed": COMOVE_SAMPLES[1] * COMOVE_STEP, "markers": {}}
+    if len(rows) < COMOVE_SAMPLES[1]:
+        return out
+    for k in RANGES:
+        x, y = (np.array([row[i][k] for row in rows]) for i in (0, 1))
+        x, y = x - x.mean(), y - y.mean()
+        norm = math.sqrt((x @ x) * (y @ y)) + 1e-12
+        r = float(x @ y / norm)
+        chance = [float(x @ np.roll(y, s) / norm) for s in range(5, len(x) - 4)]
+        out["markers"][k] = {"r": r, "above": bool(np.mean([c >= r for c in chance]) < 0.05)}
+    return out
 
 
 class Hub:
@@ -309,8 +361,10 @@ class Hub:
         self.sim = sim
         self.headsets = {}
         self.clients = set()
-        self.calib = None      # running calibration: {"end", "seconds", "samples", "plv"}
-        self.plv_base = None   # resting synchrony measured during calibration
+        self.calib = None      # running calibration: {"end", "seconds", "samples"}
+        self.pairs = []        # latest synchrony for every pair of headsets
+        self.saved_cal = {}    # calibration of headsets that dropped out, for when they return
+        self.next_sample = 0.0 # when to take the next sample for "rising and falling together"
         self.conn_opts = {}    # per browser page: which band and measure it wants
         self.conn = {}         # latest electrode-to-electrode synchrony per distinct choice
         self.ticks = 0
@@ -334,7 +388,7 @@ class Hub:
 
     def start_calibration(self, seconds):
         seconds = min(max(float(seconds), 5.0), 300.0)
-        self.calib = {"end": time.time() + seconds, "seconds": seconds, "samples": {}, "plv": []}
+        self.calib = {"end": time.time() + seconds, "seconds": seconds, "samples": {}}
 
     def finish_calibration(self):
         c, self.calib = self.calib, None
@@ -345,15 +399,13 @@ class Hub:
             h.cal = {}
             for k, (lo, hi) in RANGES.items():
                 vals = np.array([r[k] for r in rows])
-                # floor the spread so a very still baseline doesn't make the games twitchy
-                h.cal[k] = (float(vals.mean()), max(float(vals.std()), (hi - lo) / 10))
+                span = CAL_SPAN if k in BANDS else max(2.5 * float(vals.std()), (hi - lo) / 4)
+                h.cal[k] = (float(vals.mean()), span)
             print(f"calibrated {h.name}")
-        if c["plv"]:
-            self.plv_base = min(float(np.mean(c["plv"])), 0.8)
 
     def reset_calibration(self):
         self.calib = None
-        self.plv_base = None
+        self.saved_cal = {}
         for h in self.headsets.values():
             h.cal = None
 
@@ -373,6 +425,7 @@ class Hub:
                     # advertised after its sender has stopped answering, and would hang us.
                     headset = await loop.run_in_executor(None, open_headset, info)
                     if headset:
+                        headset.cal = self.saved_cal.pop(key, None)
                         self.headsets[key] = headset
                         print(f"+ headset connected: {info.name()}", flush=True)
                     else:
@@ -386,12 +439,20 @@ class Hub:
             except asyncio.TimeoutError:
                 pass
 
+    def synchrony(self, ordered):
+        bands = {opts[0] for opts in self.conn_opts.values()} or {CONN_DEFAULT[0]}
+        return [{"a": a.name, "b": b.name, "together": moving_together(a, b),
+                 "phase": {band: phase_locking(a, b, band) for band in bands}}
+                for i, a in enumerate(ordered) for b in ordered[i + 1:]]
+
     def snapshot(self):
         now = time.time()
         for key, h in list(self.headsets.items()):
             h.pull()
             if now - h.last_seen > 5:
                 print(f"- headset lost: {h.name}")
+                if h.cal:
+                    self.saved_cal[key] = h.cal
                 h.close()
                 del self.headsets[key]
         ordered = sorted(self.headsets.values(), key=lambda h: h.name)
@@ -399,7 +460,7 @@ class Hub:
         for h in ordered:
             raw = h.markers()
             if raw and self.calib:
-                self.calib["samples"].setdefault(h.key, []).append(raw)
+                self.calib["samples"].setdefault(h.key, []).append(h.score_now)
             players.append({
                 "name": h.name,
                 "ready": raw is not None,
@@ -409,11 +470,11 @@ class Hub:
                 "raw": raw or {},
                 "levels": h.levels(raw),
             })
-        pairs = synchrony(ordered)
-        if self.calib:
-            self.calib["plv"] += [p["plv"] for p in pairs]
-        plv_lo = PLV_RANGE[0] if self.plv_base is None else self.plv_base
-        sync_level = float(np.mean([level(p["plv"], plv_lo, PLV_RANGE[1]) for p in pairs])) if pairs else 0.0
+        if now >= self.next_sample:
+            self.next_sample = now + COMOVE_STEP
+            for h in ordered:
+                h.history.append(h.score_now)
+            self.pairs = self.synchrony(ordered)
         cal_state = {"active": False, "remaining": 0.0, "seconds": 0.0}
         if self.calib:
             cal_state = {"active": True, "remaining": max(self.calib["end"] - now, 0.0), "seconds": self.calib["seconds"]}
@@ -428,7 +489,7 @@ class Hub:
                 if c:
                     c["headset"] = mapped[0].name
                 self.conn[opts] = c
-        out = {"players": players, "pairs": pairs, "sync_level": sync_level, "sim": None, "calibration": cal_state,
+        out = {"players": players, "pairs": self.pairs, "sim": None, "calibration": cal_state,
                "stale": sorted(name for name, _ in self.stale.values())}
         if self.sim:
             out["sim"] = {"alpha": [float(a) for a in self.sim.alpha], "coupling": float(self.sim.coupling),
@@ -451,9 +512,13 @@ class Hub:
                             msg["rawview"] = pick.traces(want[1]) if pick else None
                         cache[(opts, want)] = json.dumps(msg)
                     try:
-                        await ws.send_str(cache[(opts, want)])
+                        # A page that stops reading (a sleeping phone, say) must not hold up the
+                        # rest. It reconnects by itself later.
+                        await asyncio.wait_for(ws.send_str(cache[(opts, want)]), 1.0)
                     except Exception:
                         self.clients.discard(ws)
+                        if ws._req and ws._req.transport:
+                            ws._req.transport.abort()
             except Exception as e:
                 print("processing error:", e)
             await asyncio.sleep(0.1)

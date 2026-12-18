@@ -42,7 +42,8 @@
   #hl{left:6vw;top:17vh;color:hsl(190,90%,65%)}
   #hr{right:6vw;top:17vh;color:hsl(320,90%,68%)}
   #hc{left:0;right:0;text-align:center;top:30vh}
-  #hb{left:0;right:0;text-align:center;bottom:20vh;font-size:22px}
+  #hb{left:0;right:0;text-align:center;bottom:20vh;font-size:15px;font-weight:400;line-height:1.6;white-space:pre-line}
+  #hb::first-line{font-size:24px;font-weight:600}
   #cal{position:fixed;inset:0;display:none;place-items:center;text-align:center;background:rgba(5,6,10,.93);z-index:5}
   #cal.on{display:grid}
   #calMsg{font-size:34px;font-weight:600;margin-bottom:10px}
@@ -106,7 +107,7 @@
 <script>
 // =====================================================================
 // Live data. S is what the visuals read; T is the latest target from the
-// hub; S eases toward T. Team A = headsets 1, 3, 5...  Team B = 2, 4, 6...
+// hub; S eases toward T. sync = both above rest together. Team A = headsets 1, 3, 5...  Team B = 2, 4, 6...
 // =====================================================================
 const S = { a: .5, b: .5, sync: .5 }, T = { a: .5, b: .5, sync: .5 };
 const $ = id => document.getElementById(id);
@@ -158,6 +159,8 @@ function drawBars(ps) {
 }
 
 let single = false;
+const REJOIN_MS = 30000;
+let pairSeen = -1e9, tugPause = '', together = { level: 0, note: '', pairs: [] };
 function setSingle(v) {
   if (v === single) return;
   single = v;
@@ -187,31 +190,48 @@ function buildSim(sim) {
 }
 function onData(d) {
   const m = markerEl.value, ps = d.players;
-  setSingle(ps.length === 1 && simMode === 'off');
+  // A headset that drops out of a two-player game is waited for, instead of switching to single player.
+  if (ps.length >= 2) pairSeen = performance.now();
+  const waiting = simMode === 'off' && ps.length < 2 && performance.now() - pairSeen < REJOIN_MS;
+  if (!waiting) setSingle(ps.length === 1 && simMode === 'off');
+  together = { level: 0, note: '', pairs: d.pairs || [] };
+  tugPause = '';
   if (simMode !== 'off') {
     // Simulating: the levels come from the page itself, not from the headsets.
+  } else if (waiting) {
+    tugPause = together.note = 'Paused: waiting for a headset to reconnect'; T.sync = 0;
   } else if (single) {
     T.a = ps[0].levels[m];
     // One headset: the second marker stands in for team B, and the main marker for synchrony.
     T.b = ps[0].levels[$('marker2').value]; T.sync = T.a;
+    if (!ps[0].ready) tugPause = 'Paused: no clean signal';
+    else if (!ps[0].calibrated) tugPause = 'Calibrate to start';
   } else {
-    T.a = mean(ps.filter((_, i) => i % 2 === 0).map(p => p.levels[m]));
-    T.b = mean(ps.filter((_, i) => i % 2 === 1).map(p => p.levels[m]));
-    T.sync = d.sync_level;
+    // Headsets without a clean signal are left out; a side with none left pauses the game.
+    const side = k => ps.filter((p, i) => i % 2 === k && p.ready).map(p => p.levels[m]);
+    const [sa, sb] = [side(0), side(1)], lost = ps.filter(p => !p.ready).map(p => shortName(p.name));
+    T.a = mean(sa); T.b = mean(sb);
+    if (ps.length && !(sa.length && sb.length)) tugPause = `Paused: no clean signal from ${lost.join(', ')}`;
+    else if (ps.some(p => !p.calibrated)) tugPause = 'Calibrate to start, so both sides play fair';
+    // Together: how far above their own rest everyone is at the same moment, set by the lowest.
+    if (lost.length) together.note = `No clean signal from ${lost.join(', ')}`;
+    else if (ps.some(p => !p.calibrated)) together.note = 'Calibrate to start';
+    else if (ps.length > 1) together.level = Math.max(0, Math.min(...ps.map(p => p.levels[m])) * 2 - 1);
+    T.sync = together.level;
   }
   statusEl.textContent = ps.length
     ? `${ps.length} headset${ps.length === 1 ? '' : 's'} live${d.sim ? ' (simulated)' : ''}`
     : 'Waiting for headsets';
   if (simMode !== 'off') statusEl.textContent = 'Simulating' + (simMode === 'cursor' ? ' · move the cursor' : '');
   readEl.textContent = single ? `marker ${T.a.toFixed(2)} · second ${T.b.toFixed(2)}`
-    : `${sideNames()[0]} ${T.a.toFixed(2)} · ${sideNames()[1]} ${T.b.toFixed(2)} · sync ${T.sync.toFixed(2)}`;
+    : `${sideNames()[0]} ${T.a.toFixed(2)} · ${sideNames()[1]} ${T.b.toFixed(2)} · together ${T.sync.toFixed(2)}`;
   const checked = ps.find(p => p.name === chk.name) || ps[0];
   if (checked && checked.name !== chk.shown) resetCheck(checked.name);
   onCheck(checked && checked.check);
   drawBars(ps);
   onConn(d.conn);
   rawState.view = d.rawview || null;
-  const names = ps.map(p => p.name); playerNames = names;
+  const names = ps.map(p => p.name); if (!waiting) playerNames = names;
   if (names.join('|') !== rawState.names.join('|')) { rawState.names = names; if (modes.length) updateControls(); }
   const cal = d.calibration, nCal = ps.filter(p => p.calibrated).length;
   calEl.classList.toggle('on', cal.active);
@@ -433,7 +453,9 @@ function sideNames() {
   return playerNames.map(shortName);
 }
 function stepTug() {
-  if (flash > 0) { if (--flash === 0) { U.PX = 0; bv = 0; } }
+  const paused = simMode === 'off' && live && tugPause;
+  if (paused) { bv = 0; flash = 0; if (Math.abs(U.PX) >= 1) U.PX = 0; }
+  else if (flash > 0) { if (--flash === 0) { U.PX = 0; bv = 0; } }
   else {
     bv += ((single ? .5 : S.b) - S.a) * tugPush(); bv *= .97; U.PX += bv;
     if (Math.abs(U.PX) >= 1) { U.PX = Math.sign(U.PX); score[U.PX < 0 ? 0 : 1]++; flash = 90; }
@@ -441,13 +463,24 @@ function stepTug() {
   U.F = flash ? Math.sin(flash * .3) ** 2 : 0;
   const [nl, nr] = sideNames();
   hud.l.textContent = nl + '  ' + score[0]; hud.r.textContent = score[1] + '  ' + nr;
-  hud.c.textContent = flash ? `${U.PX < 0 ? nl : nr} score${single && U.PX < 0 ? '' : 's'}` : '';
+  hud.c.textContent = paused ? paused : flash ? `${U.PX < 0 ? nl : nr} score${single && U.PX < 0 ? '' : 's'}` : '';
 }
 function stepSync(dt) {
   const s = S.sync;
   U.P1 += dt * 2;
   U.P2 += dt * (2.9 - .9 * s) + s * 3 * Math.sin(U.P1 - U.P2) * dt;
-  hud.b.textContent = 'in sync ' + Math.round(s * 100) + '%';
+  if (simMode !== 'off' || !live) { hud.b.textContent = 'together ' + Math.round(s * 100) + '%'; return; }
+  hud.b.textContent = (together.note || 'together ' + Math.round(s * 100) + '%') + syncDetails();
+}
+// The two supporting measures under the Synchrony rings, for exactly two headsets.
+function syncDetails() {
+  if (together.pairs.length !== 1 || playerNames.length !== 2) return '';
+  const pr = together.pairs[0], m = markerEl.value, band = m === 'lzc' ? 'alpha' : m;
+  const mv = pr.together.markers[m], ph = pr.phase[band];
+  const move = mv ? `${mv.above ? 'above chance' : 'no more than chance'} (r ${mv.r.toFixed(2)}, last ${Math.round(pr.together.seconds / 6) / 10} min)`
+    : `collecting, ${Math.round(pr.together.seconds)} of ${pr.together.needed} s`;
+  const lock = ph ? `${ph.above ? 'above chance' : 'no more than chance'} (z ${ph.z.toFixed(1)}, last ${ph.seconds} s)` : 'needs 30 s of clean signal from both';
+  return `\nRising and falling together: ${move}\nPhase locking, ${band}, experimental: ${lock}`;
 }
 
 let modes = [], mode = 0, emptyVao, starVao;
@@ -466,12 +499,12 @@ function setup() {
     { name: 'Galaxy', stars: true, prog: program(VS_STARS, FS_STARS),
       hint: 'Team A high: 150,000 stars gather into a slow spiral galaxy. Low: they scatter into a warm swarm. Team B shifts the colour.' },
     { name: 'Aurora', ...full(FS_AURORA),
-      hint: 'Team A high: slow, cool, silky. Low: fast, warm, turbulent. Team B sets the brightness; synchrony adds gold.' },
+      hint: 'Team A high: slow, cool, silky. Low: fast, warm, turbulent. Team B sets the brightness; being above rest together adds gold.' },
     { name: 'Tug of war', ...full(FS_TUG), step: stepTug, tug: true,
-      hint: 'The team holding the higher marker pulls the orb to their side.',
+      hint: 'The team further above its own resting level pulls the orb to its side. Calibrate first. The game pauses while a side has no clean signal.',
       solo: 'You against your own baseline: hold the marker above your resting level to pull the orb to your side. Calibrate first.' },
     { name: 'Synchrony', ...full(FS_SYNC), step: stepSync, pair: true,
-      hint: 'Two brains as two rings. As synchrony rises they pulse together, drift closer, turn gold and a bridge forms.' },
+      hint: 'Two brains as two rings. When you are both above your own resting level at the same time they drift closer, turn gold and a bridge forms. The lines below compare your signals with chance. A shared cause, such as closing your eyes together, also counts.' },
     { name: 'Brain', custom: drawBrain, brain: true,
       hint: 'Each bright bond is synchrony between two electrodes in the Marker band; only the strongest are shown. Electrodes glow with the strength of the Second marker band. Colours follow fibre direction, as in diffusion imaging: red left to right, green front to back, blue up and down. Drag to rotate.' },
     { name: 'Network', custom: drawNetwork, brain: true, flat: true,
@@ -481,7 +514,7 @@ function setup() {
     { name: 'Signal check', test: true, overlay: drawCheck,
       hint: 'Plain readout from one headset, no calibration needed. With several, pick one with the Headset button. Close your eyes for 10 seconds, or clench your teeth, and watch the numbers.' },
     { name: 'Kaleidoscope', ...full(FS_KALEIDO),
-      hint: 'Team A smooths the pattern, Team B zooms and adds rings, synchrony shifts the colour.' },
+      hint: 'Team A smooths the pattern, Team B zooms and adds rings, being above rest together shifts the colour.' },
   ];
 }
 function draw(m, t) {
@@ -1157,7 +1190,7 @@ function drawRaw() {
 const topBar = $('top'), hint = $('hint');
 function hintFor(mm) {
   return !single || mm.overlay ? mm.hint
-    : mm.solo || (mm.brain ? mm.hint : 'Single player. ' + mm.hint.replace(/Team A/g, 'Your marker').replace(/Team B/g, 'Your second marker').replace(/synchrony/g, 'a high marker'));
+    : mm.solo || (mm.brain ? mm.hint : 'Single player. ' + mm.hint.replace(/Team A/g, 'Your marker').replace(/Team B/g, 'Your second marker').replace(/being above rest together/g, 'a high marker'));
 }
 function setMode(i) {
   mode = i;
