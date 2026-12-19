@@ -132,6 +132,19 @@ side B.
 You can link straight to a view, for example
 <http://localhost:8765/#tug-of-war>.
 
+## Headset status and battery (1.5)
+
+OpenMuse can send both streams with `OpenMuse stream --address <address> --sensors EEG BATTERY`.
+The hub matches each Muse battery stream to the EEG stream with the same device ID.
+The indicator shows the battery percentage on every screen. A dash means the hub
+has no reading. “Last” marks a disconnected headset or a reading older than 75 seconds.
+The hub keeps the last percentage in memory until restart. The low charge highlight
+starts at 15%. Signal quality and battery level are independent.
+
+To check, open `/#tug-of-war` with two streaming headsets in Auto. Turn off one.
+Check that its indicator says Disconnected and shows the last charge. Reconnect it
+and check that the next battery update restores the live percentage.
+
 ## Choosing a player (1.2)
 
 In Tug of War, open **Players** and select **Solo** for the headset you want.

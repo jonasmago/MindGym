@@ -367,6 +367,8 @@ class Hub:
     def __init__(self, sim=None):
         self.sim = sim
         self.headsets = {}
+        self.power_inlets = {}
+        self.power = {}  # EEG stream name -> (last valid percent, receipt time)
         self.clients = set()
         self.calib = None      # running calibration: {"end", "seconds", "samples"}
         self.pairs = []        # latest synchrony for every pair of headsets
@@ -423,6 +425,7 @@ class Hub:
             try:
                 infos = await loop.run_in_executor(None, lambda: pylsl.resolve_streams(1.0))
                 now = time.time()
+                self.discover_power(infos)
                 self.stale = {k: v for k, v in self.stale.items() if v[1] > now}
                 for info in infos:
                     key = info.source_id() or info.uid()
@@ -445,6 +448,42 @@ class Hub:
                 await asyncio.wait_for(self.look_now.wait(), 3)
             except asyncio.TimeoutError:
                 pass
+
+    def discover_power(self, infos):
+        # OpenMuse names the EEG and battery outlets with the same device ID.
+        for info in infos:
+            if info.type() != "Battery" or info.channel_count() != 1:
+                continue
+            name = info.name()
+            if not name.startswith("Muse-BATTERY (") or not name.endswith(")"):
+                continue
+            eeg = name.replace("Muse-BATTERY (", "Muse-EEG (", 1)
+            current = self.power_inlets.get(eeg)
+            if current and current[0] == info.uid():
+                continue
+            try:
+                inlet = pylsl.StreamInlet(info, max_buflen=30, recover=False)
+                self.power_inlets[eeg] = (info.uid(), inlet, time.monotonic())
+            except Exception as exc:
+                print("Battery stream unavailable:", exc)
+
+    def battery_snapshot(self):
+        now = time.monotonic()
+        for name, (uid, inlet, opened) in list(self.power_inlets.items()):
+            try:
+                samples, _ = inlet.pull_chunk(timeout=0, max_samples=16)
+                for sample in samples:
+                    if sample and 0 <= sample[0] <= 100:
+                        self.power[name] = (round(sample[0]), now)
+                        self.power_inlets[name] = (uid, inlet, now)
+                if not samples and now - opened > 150:
+                    del self.power_inlets[name]
+            except Exception as exc:
+                print("Battery stream interrupted:", exc)
+                del self.power_inlets[name]
+        # Allow for Athena firmware that sends battery packets roughly 32 seconds apart.
+        return {name: {"percent": value, "fresh": now - stamp < 75}
+                for name, (value, stamp) in self.power.items()}
 
     def synchrony(self, ordered):
         bands = {opts[0] for opts in self.conn_opts.values()} or {CONN_DEFAULT[0]}
@@ -497,7 +536,7 @@ class Hub:
                 if c:
                     c["headset"] = mapped[0].name
                 self.conn[opts] = c
-        out = {"players": players, "pairs": self.pairs, "sim": None, "calibration": cal_state,
+        out = {"players": players, "batteries": self.battery_snapshot(), "pairs": self.pairs, "sim": None, "calibration": cal_state,
                "stale": sorted(name for name, _ in self.stale.values())}
         if self.sim:
             out["sim"] = {"alpha": [float(a) for a in self.sim.alpha], "coupling": float(self.sim.coupling),

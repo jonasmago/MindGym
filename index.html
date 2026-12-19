@@ -73,10 +73,19 @@
     body.match #hl,body.match #hr{top:calc(var(--belowNav) + 48px)}
     body.match #hb{font-size:12px}}
   #links{position:fixed;z-index:6;top:var(--linkTop,60px);left:50%;transform:translateX(-50%);width:max-content;max-width:96vw;display:flex;flex-wrap:wrap;justify-content:center;gap:6px;pointer-events:none}
-  #links span{padding:4px 12px;border-radius:8px;background:#08241ff2;color:#a4f8d6;border:1px solid #31765c;font-size:13px;font-weight:600;box-shadow:0 2px 10px #0006;overflow-wrap:anywhere}
-  #links .lost{background:#601526;color:white;border-color:#ff7889;font-size:16px}
-  #links .fit{background:#382409;color:#ffda92;border-color:#c38832}
-  #links .demo{background:#151d38;color:#c2d3ff;border-color:#6377ad}
+  #links .band{--accent:#67e0bf;display:flex;gap:8px;align-items:center;padding:6px 12px;border-radius:20px;background:#0c101bec;color:#f1f4ff;border:1px solid #ffffff29;font-size:13px;font-weight:550;box-shadow:0 2px 12px #0005;overflow-wrap:anywhere}
+  #links .band::before{content:"";width:7px;height:7px;flex:none;background:var(--accent);border-radius:50%;box-shadow:0 0 8px var(--accent)}
+  #links .lost{--accent:#ff98a0;border-color:#fb89917a;background:#21141ff5}
+  #links .fit{--accent:#f2ca83}
+  #links .demo{--accent:#afc6ff}
+  #links strong{font-weight:550;color:var(--accent)}
+  #links .charge{display:flex;gap:6px;align-items:center;font-size:12px;color:#d4d9e7;font-variant-numeric:tabular-nums;border-left:1px solid #ffffff30;padding-left:9px}
+  #links .old{color:#b4b5c3}
+  #links .low{color:#ffad86}
+  #links i{position:relative;width:15px;height:7px;border-radius:3px;border:1px solid currentColor;padding:1px}
+  #links i::before{content:"";display:block;height:100%;width:var(--pct);border-radius:1px;background:currentColor}
+  #links i::after{content:"";position:absolute;right:-3px;top:2px;width:2px;height:5px;border-radius:0 2px 2px 0;background:currentColor}
+  @media(max-width:700px){#links .band{font-size:12px;padding:5px 8px;gap:6px}#links .charge{padding-left:6px;font-size:11px}}
   #top.away ~ #links{top:12px}
   body.twoGal #hl,body.twoGal #hr{top:max(9vh,var(--belowNav))}
   body.match #hl,body.match #hr{top:max(15vh,calc(var(--belowNav) + 36px))}
@@ -87,7 +96,7 @@
 <canvas id="c"></canvas>
 <canvas id="o" style="display:none"></canvas>
 <div class="hud" id="hl"></div><div class="hud" id="hr"></div><div class="hud" id="hc"></div><div class="hud" id="hb"></div>
-<div id="top" class="ui"><b>MIND GYM <small>1.4</small></b></div>
+<div id="top" class="ui"><b>MIND GYM <small>1.5</small></b></div>
 <div id="links" role="status" aria-live="polite" aria-atomic="true"></div>
 <div id="hint" class="ui"></div>
 <div id="panel" class="ui">
@@ -258,6 +267,7 @@ function rememberBands(names) {
     try { sessionStorage.setItem('seenBands', JSON.stringify([...expected])); } catch {}
   }
 }
+let batteries = {};
 function connectionLabels() {
   if (simMode !== 'off') return [['demo', 'Simulation · No live input']];
   if (!live) return [['lost', 'Hub disconnected · Reconnecting…']];
@@ -267,9 +277,12 @@ function connectionLabels() {
   return names.map(name => {
     const p = availablePlayers.find(v => v.name === name);
     const label = shortName(name);
-    if (!p) return ['lost', '×  ' + label + ' disconnected'];
-    if (!p.ready) return ['fit', label + ' connected · Check signal'];
-    return ['ok', '✓  ' + label + ' live'];
+    const reading = batteries[name];
+    const percent = reading?.percent;
+    const old = !p || !reading?.fresh;
+    const state = !p ? 'lost' : !p.ready ? 'fit' : 'ok';
+    const detail = !p ? 'Disconnected' : !p.ready ? 'Check fit' : 'Live';
+    return [state, label, detail, percent, old];
   });
 }
 let lastLabels = '';
@@ -277,10 +290,23 @@ function showConnections() {
   const labels = connectionLabels(), key = JSON.stringify(labels);
   if (key === lastLabels) return;
   lastLabels = key;
-  $('links').replaceChildren(...labels.map(([state, text]) => {
+  $('links').replaceChildren(...labels.map(([state, label, detail, percent, old]) => {
     const item = document.createElement('span');
-    item.className = state;
-    item.textContent = text;
+    item.className = 'band ' + state;
+    if (detail) item.append(label);
+    const status = document.createElement('strong');
+    status.textContent = detail || label;
+    item.append(status);
+    if (detail) {
+      const charge = document.createElement('span');
+      const known = Number.isFinite(percent) && percent >= 0 && percent <= 100;
+      charge.className = 'charge' + (old ? ' old' : percent <= 15 ? ' low' : '');
+      const icon = document.createElement('i');
+      icon.style.setProperty('--pct', (known ? percent : 0) + '%');
+      charge.append(icon, known ? (old ? 'Last ' : '') + percent + '%' : '—');
+      charge.setAttribute('aria-label', known ? (old ? 'Last battery ' : 'Battery ') + percent + '%' : 'Battery unavailable');
+      item.append(charge);
+    }
     return item;
   }));
 }
@@ -292,7 +318,7 @@ function fitText(p) {
 }
 $('bands').onclick = () => openMenu($('bands'), [], menu => {
   const guide = document.createElement('div'); guide.className = 'guide';
-  guide.textContent = 'Names stay in this browser. The stream ID identifies the band. ✓ usable · × check fit';
+  guide.textContent = 'Battery shows the latest charge. “Last” means the reading is stale. A dash means unavailable. ✓ usable · × check fit';
   menu.append(guide);
   const rows = availablePlayers.map((p,i) => {
     const label = document.createElement('label'), input = document.createElement('input');
@@ -349,6 +375,7 @@ function onData(d) {
   const m = markerEl.value;
   const real = d.players.filter(p => !/-SIM(?:-|$)/i.test(p.name));
   availablePlayers = real.length && simMode === 'off' ? real : d.players;
+  batteries = d.batteries || {};
   rememberBands([...real.map(p => p.name), ...(d.stale || [])]);
   const solo = simMode === 'off' && !!soloName;
   const ps = solo ? availablePlayers.filter(p => p.name === soloName) : availablePlayers;

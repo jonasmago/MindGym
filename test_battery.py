@@ -1,0 +1,35 @@
+import unittest
+from unittest.mock import Mock, patch
+
+from hub import Hub
+
+
+class BatteryTest(unittest.TestCase):
+    @patch("hub.pylsl.StreamInlet")
+    def test_pairing_drop_and_recovery(self, factory):
+        hub = Hub()
+
+        def stream(device, uid):
+            info = Mock()
+            info.name.return_value = f"Muse-BATTERY ({device})"
+            info.uid.return_value = uid
+            info.type.return_value = "Battery"
+            info.channel_count.return_value = 1
+            return info
+
+        left, right, new = Mock(), Mock(), Mock()
+        factory.side_effect = [left, right, new]
+        left.pull_chunk.side_effect = [([[0]], []), RuntimeError("lost")]
+        right.pull_chunk.return_value = ([[72.6], [float("nan")], [110]], [])
+        new.pull_chunk.return_value = ([[98]], [])
+        a, b = "Muse-EEG (A)", "Muse-EEG (B)"
+        hub.discover_power([stream("A", "1"), stream("B", "2")])
+        values = hub.battery_snapshot()
+        self.assertEqual(values[a]["percent"], 0)
+        self.assertEqual(values[b]["percent"], 73)
+        hub.power[a] = (0, hub.power[a][1] - 76)
+        self.assertFalse(hub.battery_snapshot()[a]["fresh"])
+        self.assertNotIn(a, hub.power_inlets)
+        hub.discover_power([stream("B", "2"), stream("A", "3")])
+        self.assertEqual(hub.battery_snapshot()[a], {"percent": 98, "fresh": True})
+        self.assertEqual(factory.call_count, 3)
