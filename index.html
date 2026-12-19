@@ -72,13 +72,23 @@
     #top button,#panel button{padding:4px 7px} #panel input[type=range]{width:72px}
     body.match #hl,body.match #hr{top:calc(var(--belowNav) + 48px)}
     body.match #hb{font-size:12px}}
+  #links{position:fixed;z-index:6;top:var(--linkTop,60px);left:50%;transform:translateX(-50%);width:max-content;max-width:96vw;display:flex;flex-wrap:wrap;justify-content:center;gap:6px;pointer-events:none}
+  #links span{padding:4px 12px;border-radius:8px;background:#08241ff2;color:#a4f8d6;border:1px solid #31765c;font-size:13px;font-weight:600;box-shadow:0 2px 10px #0006;overflow-wrap:anywhere}
+  #links .lost{background:#601526;color:white;border-color:#ff7889;font-size:16px}
+  #links .fit{background:#382409;color:#ffda92;border-color:#c38832}
+  #links .demo{background:#151d38;color:#c2d3ff;border-color:#6377ad}
+  #top.away ~ #links{top:12px}
+  body.twoGal #hl,body.twoGal #hr{top:max(9vh,var(--belowNav))}
+  body.match #hl,body.match #hr{top:max(15vh,calc(var(--belowNav) + 36px))}
+  .menu{z-index:7}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <canvas id="o" style="display:none"></canvas>
 <div class="hud" id="hl"></div><div class="hud" id="hr"></div><div class="hud" id="hc"></div><div class="hud" id="hb"></div>
-<div id="top" class="ui"><b>MIND GYM <small>1.3</small></b></div>
+<div id="top" class="ui"><b>MIND GYM <small>1.4</small></b></div>
+<div id="links" role="status" aria-live="polite" aria-atomic="true"></div>
 <div id="hint" class="ui"></div>
 <div id="panel" class="ui">
   <label><span class="lbl">Marker</span>
@@ -232,6 +242,48 @@ function shortName(n) {
   const id = n.match(/^Muse-EEG \(([^)]+)\)/i);
   return aliases.get(n) || (id ? 'Muse ' + id[1].replace(/[:-]/g, '').slice(-4) : n);
 }
+// Retain missing streams across the Auto grace period and reloads in this tab.
+const expected = new Set();
+try {
+  for (const name of JSON.parse(sessionStorage.getItem('seenBands') || '[]')) expected.add(name);
+  // Previously named Muse headsets may already be offline when this page opens.
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith('band:Muse-EEG (')) expected.add(key.slice(5));
+  }
+} catch {}
+function rememberBands(names) {
+  const size = expected.size;
+  for (const name of names) if (!/-SIM(?:-|$)/i.test(name)) expected.add(name);
+  if (size !== expected.size) {
+    try { sessionStorage.setItem('seenBands', JSON.stringify([...expected])); } catch {}
+  }
+}
+function connectionLabels() {
+  if (simMode !== 'off') return [['demo', 'Simulation · No live input']];
+  if (!live) return [['lost', 'Hub disconnected · Reconnecting…']];
+  if (performance.now() - lastPacket > 1800) return [['lost', 'No live data from hub']];
+  const names = soloName ? [soloName] : [...expected];
+  if (!names.length) return [['lost', 'No headset connected · Waiting for a stream']];
+  return names.map(name => {
+    const p = availablePlayers.find(v => v.name === name);
+    const label = shortName(name);
+    if (!p) return ['lost', '×  ' + label + ' disconnected'];
+    if (!p.ready) return ['fit', label + ' connected · Check signal'];
+    return ['ok', '✓  ' + label + ' live'];
+  });
+}
+let lastLabels = '';
+function showConnections() {
+  const labels = connectionLabels(), key = JSON.stringify(labels);
+  if (key === lastLabels) return;
+  lastLabels = key;
+  $('links').replaceChildren(...labels.map(([state, text]) => {
+    const item = document.createElement('span');
+    item.className = state;
+    item.textContent = text;
+    return item;
+  }));
+}
 function fitText(p) {
   const sensors = p.sensors || {};
   if (!('TP9' in sensors)) return sensorText(p);
@@ -297,12 +349,14 @@ function onData(d) {
   const m = markerEl.value;
   const real = d.players.filter(p => !/-SIM(?:-|$)/i.test(p.name));
   availablePlayers = real.length && simMode === 'off' ? real : d.players;
+  rememberBands([...real.map(p => p.name), ...(d.stale || [])]);
   const solo = simMode === 'off' && !!soloName;
   const ps = solo ? availablePlayers.filter(p => p.name === soloName) : availablePlayers;
   $('playMode').hidden = simMode !== 'off';
   const label = solo ? 'Players · Solo · ' + shortName(soloName) + ' ▾' : 'Players · Auto ▾';
   if ($('playMode').textContent !== label) $('playMode').textContent = label;
   players = ps; lastPacket = performance.now(); calibrating = d.calibration.active;
+  showConnections();
   openMenuEl?.refresh?.();
   // A headset that drops out of a two-player game is waited for, instead of switching to single player.
   if (ps.length >= 2 && simMode === 'off') pairSeen = performance.now();
@@ -384,13 +438,14 @@ function connect() {
   sock = new WebSocket(`ws://${location.host}/ws`);
   sock.onopen = () => { live = true; sendConn(); sendRaw(); if (simMode !== 'off') sendSimulate(); };
   sock.onmessage = e => onData(JSON.parse(e.data));
-  sock.onclose = () => { live = false; statusEl.textContent = 'Hub disconnected, retrying'; setTimeout(connect, 1500); };
+  sock.onclose = () => { live = false; showConnections(); statusEl.textContent = 'Hub disconnected, retrying'; setTimeout(connect, 1500); };
 }
 connect();
 // Simulate: 'off' uses the headsets; 'random' drifts by itself; 'cursor' follows the
 // pointer (left-right drives A, up-down drives B). The hub is also asked to run a fake
 // 32-channel headset so the Brain and Slices views have something to show.
 let simMode = 'off', pointer = [.5, .5], lastDrive = 0;
+setInterval(showConnections, 500); // Also detect a stalled socket without a close event.
 function sendSimulate() {
   send({ type: 'simulate', on: simMode !== 'off', drive: simMode === 'cursor' ? [pointer[0], pointer[1]] : null });
 }
@@ -1583,10 +1638,12 @@ $('barsBtn').onclick = () => { barsOn.checked = !barsOn.checked; toggleBars(); }
 // In full screen the top bar and bottom panel show only while the cursor is near them.
 const panel = $('panel');
 const bounds = new ResizeObserver(() => {
-  document.body.style.setProperty('--belowNav', (topBar.getBoundingClientRect().bottom + 12) + 'px');
+  const linkTop = topBar.getBoundingClientRect().bottom + 8;
+  document.body.style.setProperty('--linkTop', linkTop + 'px');
+  document.body.style.setProperty('--belowNav', (linkTop + $('links').offsetHeight + 8) + 'px');
   document.body.style.setProperty('--abovePanel', (panel.offsetHeight + 26) + 'px');
 });
-bounds.observe(panel); bounds.observe(topBar);
+bounds.observe(panel); bounds.observe(topBar); bounds.observe($('links'));
 let idleTimer, lastY = -1;
 function place(e) {
   if (e) lastY = e.clientY;
