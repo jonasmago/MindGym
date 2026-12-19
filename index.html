@@ -78,7 +78,7 @@
 <canvas id="c"></canvas>
 <canvas id="o" style="display:none"></canvas>
 <div class="hud" id="hl"></div><div class="hud" id="hr"></div><div class="hud" id="hc"></div><div class="hud" id="hb"></div>
-<div id="top" class="ui"><b>MIND GYM <small>1.1</small></b></div>
+<div id="top" class="ui"><b>MIND GYM <small>1.2</small></b></div>
 <div id="hint" class="ui"></div>
 <div id="panel" class="ui">
   <label><span class="lbl">Marker</span>
@@ -114,6 +114,7 @@
   <button id="tugReset" hidden>Reset game</button>
   <button id="arena" hidden>Field ▾</button>
   <button id="tugSound">Sound · Off ▾</button>
+  <button id="playMode">Players · Auto ▾</button>
   <button id="bands">Headsets ▾</button>
   <button id="rawFilter" hidden>Filter: On</button>
   <button id="rawHead" hidden>Headset ▾</button>
@@ -201,6 +202,26 @@ function setSingle(v) {
 }
 // Use the stream identity for selection and storage. Labels never change team order.
 let players = [], lastPacket = -Infinity, calibrating = false;
+let availablePlayers = [], soloName = '';
+try { soloName = sessionStorage.getItem('soloHeadset') || ''; } catch {}
+function choosePlayer(name) {
+  if (name === soloName) return;
+  soloName = name;
+  pairSeen = -1e9;
+  try { sessionStorage.setItem('soloHeadset', name); } catch {}
+  chk.name = rawState.headset = name || null;
+  rawState.view = null;
+  resetCheck(null);
+  sendRaw();
+}
+$('playMode').onclick = () => openMenu($('playMode'), [
+  { label: 'Auto', help: 'Use all headsets. Allow 30 seconds for a partner to reconnect.', on: !soloName, pick: () => choosePlayer('') },
+  ...availablePlayers.map(p => ({
+    label: 'Solo · ' + shortName(p.name),
+    help: (!p.ready ? 'Check fit' : p.calibrated ? 'Ready' : 'Needs calibration') + ' · Ignore other headsets until you switch back.',
+    on: soloName === p.name, pick: () => choosePlayer(p.name)
+  }))
+]);
 const aliases = new Map();
 function shortName(n) {
   if (!n) return '';
@@ -222,9 +243,9 @@ $('bands').onclick = () => openMenu($('bands'), [], menu => {
   const guide = document.createElement('div'); guide.className = 'guide';
   guide.textContent = 'Names stay in this browser. The stream ID identifies the band. ✓ usable · × check fit';
   menu.append(guide);
-  const rows = players.map((p,i) => {
+  const rows = availablePlayers.map((p,i) => {
     const label = document.createElement('label'), input = document.createElement('input');
-    label.textContent = (i % 2 ? 'Right' : 'Left') + ' · ' + p.name.replace(/^Muse-EEG \((.{4}).+(.{4})\)$/, '$1…$2');
+    label.textContent = (soloName && simMode === 'off' ? (soloName === p.name ? 'Solo' : 'Standby') : i % 2 ? 'Right' : 'Left') + ' · ' + p.name.replace(/^Muse-EEG \((.{4}).+(.{4})\)$/, '$1…$2');
     input.type = 'text'; input.maxLength = 16; input.value = shortName(p.name);
     label.append(input);
     const info = document.createElement('div'); info.className = 'guide';
@@ -233,7 +254,7 @@ $('bands').onclick = () => openMenu($('bands'), [], menu => {
   });
   menu.refresh = () => {
     for (const row of rows) {
-      const p = players.find(v => v.name === row.name);
+      const p = availablePlayers.find(v => v.name === row.name);
       row.info.textContent = p ? fitText(p) + ' · ' + (p.ready ? p.fallback ? 'Using forehead' : 'Ready' : 'Checking signal') +
         (p.calibrated ? ' · Calibrated' : ' · No baseline') : 'Disconnected';
     }
@@ -276,19 +297,27 @@ function buildSim(sim) {
 function onData(d) {
   const m = markerEl.value;
   const real = d.players.filter(p => !/-SIM(?:-|$)/i.test(p.name));
-  const ps = real.length && simMode === 'off' ? real : d.players;
+  availablePlayers = real.length && simMode === 'off' ? real : d.players;
+  const solo = simMode === 'off' && !!soloName;
+  const ps = solo ? availablePlayers.filter(p => p.name === soloName) : availablePlayers;
+  $('playMode').hidden = simMode !== 'off';
+  const label = solo ? 'Players · Solo · ' + shortName(soloName) + ' ▾' : 'Players · Auto ▾';
+  if ($('playMode').textContent !== label) $('playMode').textContent = label;
   players = ps; lastPacket = performance.now(); calibrating = d.calibration.active;
   openMenuEl?.refresh?.();
   // A headset that drops out of a two-player game is waited for, instead of switching to single player.
   if (ps.length >= 2 && simMode === 'off') pairSeen = performance.now();
-  const waiting = simMode === 'off' && ps.length < 2 && performance.now() - pairSeen < REJOIN_MS;
-  if (!waiting) setSingle(ps.length === 1 && simMode === 'off');
+  const waiting = !solo && simMode === 'off' && ps.length < 2 && performance.now() - pairSeen < REJOIN_MS;
+  if (!waiting) setSingle(solo || (ps.length === 1 && simMode === 'off'));
   together = { level: 0, note: '', pairs: d.pairs || [] };
   tugPause = '';
   if (simMode !== 'off') {
     // Simulating: the levels come from the page itself, not from the headsets.
   } else if (waiting) {
-    tugPause = together.note = 'Paused: waiting for a headset to reconnect'; T.sync = 0;
+    tugPause = together.note = 'Paused: reconnect or choose Solo in Players'; T.sync = 0;
+  } else if (solo && !ps.length) {
+    tugPause = 'Paused: waiting for ' + shortName(soloName);
+    T.a = T.b = T.sync = 0;
   } else if (single) {
     T.a = ps[0].levels[m];
     // One headset: the second marker stands in for team B, and the main marker for synchrony.
@@ -341,7 +370,8 @@ function onData(d) {
   if (nCal) statusEl.textContent += nCal === ps.length ? ' · calibrated' : ` · ${nCal}/${ps.length} calibrated`;
   const dead = ps.filter(p => !p.ready).map(p => p.name);
   if (dead.length) statusEl.textContent += ` · no signal: ${dead.map(shortName).join(', ')}`;
-  if (d.stale && d.stale.length) statusEl.textContent += ` · not answering: ${d.stale.map(shortName).join(', ')}`;
+  const stale = (d.stale || []).filter(n => !solo || n === soloName);
+  if (stale.length) statusEl.textContent += ` · not answering: ${stale.map(shortName).join(', ')}`;
   statusEl.title = statusEl.textContent;
   calBtn.textContent = nCal ? 'Recalibrate' : 'Calibrate';
   calReset.hidden = !nCal;
@@ -553,7 +583,7 @@ $('tugSlider').addEventListener('input', () => { try { localStorage.setItem('tug
 let playerNames = [];
 // Short device names for the two sides when exactly two headsets play, e.g. "Enobio32" vs "Muse".
 function sideNames() {
-  if (single) return [shortName(playerNames[0]) || 'You', 'Baseline'];
+  if (single) return [shortName(playerNames[0] || soloName) || 'You', 'Baseline'];
   if (playerNames.length > 2 && simMode === 'off') return ['Team A', 'Team B'];
   if (playerNames.length !== 2 || simMode !== 'off') return ['A', 'B'];
   return playerNames.map(shortName);

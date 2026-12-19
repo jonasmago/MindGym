@@ -132,6 +132,16 @@ side B.
 You can link straight to a view, for example
 <http://localhost:8765/#tug-of-war>.
 
+## Choosing a player (1.2)
+
+In Tug of War, open **Players** and select **Solo** for the headset you want.
+The game starts a fresh round against your baseline and keeps your calibration.
+This tab remembers your choice across reloads. Choose **Auto** to include both players again.
+
+To test, select the second headset while the first has poor contact. Check that the
+round continues when the first disconnects or returns. Disconnect the selected
+headset and check that play pauses until it returns or you change the selection.
+
 ## Playing with sound (1.1)
 
 Open `/#tug-of-war`. Use **Headsets** to name each stream in this browser.
