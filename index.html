@@ -78,7 +78,7 @@
 <canvas id="c"></canvas>
 <canvas id="o" style="display:none"></canvas>
 <div class="hud" id="hl"></div><div class="hud" id="hr"></div><div class="hud" id="hc"></div><div class="hud" id="hb"></div>
-<div id="top" class="ui"><b>MIND GYM <small>1.2</small></b></div>
+<div id="top" class="ui"><b>MIND GYM <small>1.3</small></b></div>
 <div id="hint" class="ui"></div>
 <div id="panel" class="ui">
   <label><span class="lbl">Marker</span>
@@ -198,7 +198,6 @@ function setSingle(v) {
   if (v === single) return;
   single = v;
   updateControls();
-  if (modes.length) setMode(v && modes[mode].pair ? 0 : mode);
 }
 // Use the stream identity for selection and storage. Labels never change team order.
 let players = [], lastPacket = -Infinity, calibrating = false;
@@ -341,7 +340,7 @@ function onData(d) {
     ? `${ps.length} headset${ps.length === 1 ? '' : 's'} live${ps.some(p => /-SIM(?:-|$)/i.test(p.name)) ? ' (simulated)' : ''}`
     : 'Waiting for headsets';
   if (simMode !== 'off') statusEl.textContent = 'Simulating' + (simMode === 'cursor' ? ' · move the cursor' : '');
-  readEl.hidden = !!modes[mode]?.tug;
+  readEl.hidden = !!(modes[mode]?.tug || modes[mode]?.pair);
   readEl.textContent = single ? `marker ${T.a.toFixed(2)} · second ${T.b.toFixed(2)}`
     : `${sideNames()[0]} ${T.a.toFixed(2)} · ${sideNames()[1]} ${T.b.toFixed(2)} · together ${T.sync.toFixed(2)}`;
   const checked = chk.name ? ps.find(p => p.name === chk.name) : ps[0];
@@ -415,6 +414,8 @@ function updateSignal(t) {
   }
   if (simMode === 'off' && (!live || !players.length)) T.a = T.b = T.sync = 0;
   for (const k in S) S[k] += (T[k] - S[k]) * .08;
+  // Never carry a solo marker into a resumed pair measurement.
+  if (modes[mode]?.pair && syncPause()) S.sync = 0;
 }
 
 // =====================================================================
@@ -647,7 +648,7 @@ function updateSound() {
   snd.next = now + 50;
   const t = actx.currentTime, set = (param, v, tc = .12) => param.setTargetAtTime(v, t, tc);
   const playing = snd.on && !document.hidden && !m.overlay && !missingSignal() &&
-    (simMode !== 'off' || (!calibrating && !(m.tug && tugPause) && !(m.pair && together.note)));
+    (simMode !== 'off' || (!calibrating && !(m.tug && tugPause) && !(m.pair && syncPause())));
   const {out,a,b,orb} = snd.n;
   set(out.gain, playing ? volume : 0, .035);
   const classic = soundMode === 'Tones', x = Math.max(-1, Math.min(1, U.PX));
@@ -755,11 +756,23 @@ function stepGalaxy() {
   hud.l.textContent = nl; hud.r.textContent = nr;
   hud.c.textContent = simMode === 'off' && live && tugPause.startsWith('Paused') ? tugPause : '';
 }
+function syncPause() {
+  if (simMode !== 'off') return '';
+  if (!live || performance.now() - lastPacket > 1800) return 'Waiting for live data';
+  if (soloName) return 'Synchrony needs two headsets. Choose Auto in Players.';
+  if (players.length < 2) return 'Synchrony paused · Waiting for ' + (players.length ? 'a second headset' : 'two headsets');
+  return calibrating ? 'Calibrating' : together.note;
+}
 function stepSync(dt) {
+  const pause = syncPause();
+  if (pause) {
+    hud.b.textContent = pause;
+    return;
+  }
   const s = S.sync;
   U.P1 += dt * 2;
   U.P2 += dt * (2.9 - .9 * s) + s * 3 * Math.sin(U.P1 - U.P2) * dt;
-  if (simMode !== 'off' || !live) { hud.b.textContent = 'together ' + Math.round(s * 100) + '%'; return; }
+  if (simMode !== 'off') { hud.b.textContent = 'together ' + Math.round(s * 100) + '%'; return; }
   hud.b.textContent = (together.note || 'together ' + Math.round(s * 100) + '%') + syncDetails();
 }
 // The two supporting measures under the Synchrony rings, for exactly two headsets.
@@ -815,7 +828,7 @@ function draw(m, t, backdrop = false) {
   const u = n => p.loc[n] !== undefined ? p.loc[n] : (p.loc[n] = gl.getUniformLocation(p, n));
   gl.uniform2f(u('R'), W, H);
   gl.uniform1f(u('T'), t % 3600);
-  gl.uniform1f(u('A'), S.a); gl.uniform1f(u('B'), m.tug && single ? .5 : S.b); gl.uniform1f(u('S'), S.sync);
+  gl.uniform1f(u('A'), S.a); gl.uniform1f(u('B'), m.tug && single ? .5 : S.b); gl.uniform1f(u('S'), m.pair && syncPause() ? 0 : S.sync);
   for (const k in U) gl.uniform1f(u(k), U[k]);
   if (m.stars) {
     gl.clearColor(.02, .024, .04, 1); gl.clear(gl.COLOR_BUFFER_BIT);
@@ -1222,7 +1235,7 @@ function sendConn() {
 }
 function updateControls() {
   const brain = modes.length && !!modes[mode].brain;
-  $('m2wrap').hidden = !(single || brain);
+  $('m2wrap').hidden = !!modes[mode]?.pair || !(single || brain);
   $('measureWrap').hidden = !brain;
   const raw = modes.length && !!modes[mode].raw;
   $('tugSound').hidden = !!(modes[mode]?.raw || modes[mode]?.test);
@@ -1511,7 +1524,7 @@ function setMode(i) {
   closeMenu();
   for (const k in hud) hud[k].textContent = '';
   document.body.classList.remove('twoGal');
-  modes.forEach((m, j) => { m.btn.classList.toggle('on', j === mode); m.btn.hidden = single && !!m.pair; });
+  modes.forEach((m, j) => m.btn.classList.toggle('on', j === mode));
   oc.style.display = modes[mode].overlay ? 'block' : 'none';
   $('testBtn').hidden = !modes[mode].test;
   updateControls();
