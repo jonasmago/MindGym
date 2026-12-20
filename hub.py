@@ -16,6 +16,7 @@ import socket
 import time
 import webbrowser
 from collections import deque
+from html import escape
 from pathlib import Path
 
 import numpy as np
@@ -736,6 +737,21 @@ class Hub:
             self.sync_fake()
         return ws
 
+    async def landing(self, request):
+        roadmap = request.path == "/roadmap"
+        title = "Roadmap — Mind Gym" if roadmap else "Mind Gym — Solo and co-op EEG games"
+        description = ("See released features, proposed experiments and deferred research." if roadmap
+                       else "Explore live EEG visuals, grow a practice tree or play together. Try a demo without a headset.")
+        html = (HERE / "home.html").read_text(encoding="utf-8")
+        for key, value in {"view": "roadmap" if roadmap else "home", "title": title,
+                           "description": description, "image": str(request.url.with_path("/preview.png"))}.items():
+            html = html.replace("{{" + key + "}}", escape(value))
+        return web.Response(text=html, content_type="text/html", headers={"Cache-Control": "no-store"})
+
+    async def asset(self, request):
+        files = {"/home.js": "home.js", "/preview.png": "docs/preview.png"}
+        return web.FileResponse(HERE / files[request.path], headers={"Cache-Control": "no-cache"})
+
     async def index(self, request):
         return web.FileResponse(HERE / "index.html", headers={"Cache-Control": "no-store"})
 
@@ -767,7 +783,9 @@ def main():
         from muse_sim import EnobioSim
         hub.fake = EnobioSim().start()
     app = web.Application()
-    app.add_routes([web.get("/", hub.index), web.get("/ws", hub.ws_handler)])
+    app.add_routes([web.get("/", hub.landing), web.get("/roadmap", hub.landing),
+                    web.get("/home.js", hub.asset), web.get("/preview.png", hub.asset),
+                    web.get("/play", hub.index), web.get("/ws", hub.ws_handler)])
 
     async def start_tasks(app):
         app["tasks"] = [asyncio.create_task(hub.discover()), asyncio.create_task(hub.tick())]

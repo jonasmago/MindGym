@@ -31,10 +31,17 @@ Requires Python 3.10 or newer.
 On a Mac you can double-click `start.command` instead; it does the same and
 installs on first run.
 
-The page opens at <http://localhost:8765>. With no headset it says "Waiting for
-headsets": set **Simulate** (bottom panel) to *Random* or *Cursor* to see
-everything working. Other devices on the same WiFi can open the address the hub
-prints in the terminal.
+The [homepage](http://localhost:8765/) opens with a simulated galaxy. Drag
+the slider or choose **Try a demo**. Open a live view with **Open Galaxy**.
+Use the Mind Gym link at the top left of a game to return home. Other devices
+on the same WiFi can open the address the hub prints in the terminal.
+
+Version 1.16 adds the [roadmap](http://localhost:8765/roadmap) and serves
+the game interface at `/play`. Previous links such as `/#practice` still
+open the corresponding view. The homepage and roadmap do not subscribe to
+headset data. Run `python3 smoke_home.py http://localhost:8765` with Playwright
+and Chromium against the running hub. The test uses a mock WebSocket.
+The local recovery launcher uses port 8876 instead of 8765.
 
 To open straight into a demo, use
 <http://localhost:8765/?simulate=random&bars#brain>.
@@ -312,7 +319,7 @@ Run `python local_control.py --ble-python /path/to/bluetooth/venv/bin/python`
 instead of hub.py. Use the usual hub environment for the launcher and a Python
 with Bleak and Bluetooth permission for scans. No extra environment variables
 are required. Keep the Muse streamers running separately. Open
-http://localhost:8876/ and choose Headsets. Rescan Bluetooth lists advertising
+http://localhost:8876/play#galaxy and choose Headsets. Rescan Bluetooth lists advertising
 Muse devices. The streamers retry known headsets independently. Restart hub
 replaces only the launcher's hub child. The controls use loopback port 9347
 and accept requests from the local Mind Gym page on port 8876 only.

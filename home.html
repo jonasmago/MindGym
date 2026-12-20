@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en" data-view="{{view}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{title}}</title>
+<meta name="description" content="{{description}}">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{description}}">
+<meta property="og:image" content="{{image}}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{{title}}">
+<meta name="twitter:description" content="{{description}}">
+<meta name="twitter:image" content="{{image}}">
+<script>
+// Older bookmarks use /#galaxy and /?demo&game=tree#co-op.
+function openBookmark(){
+if(location.pathname==='/' && (/^#(galaxy|aurora|tug-of-war|synchrony|brain|network|raw-signal|signal-check|kaleidoscope|practice|co-op)$/.test(location.hash)
+  || ['game','demo','fit','simulate','bars'].some(key=>new URLSearchParams(location.search).has(key))))
+  location.replace('/play'+location.search+location.hash);
+}
+openBookmark();
+addEventListener('hashchange',openBookmark);
+</script>
+<style>
+:root{color-scheme:dark;--sky:#080f19;--ink:#f4f3e9;--muted:#acbccb;--gold:#f5cf8c;--mint:#98e6cd;--edge:#ffffff24}
+*{box-sizing:border-box}
+body{overflow-x:clip;margin:0;background:var(--sky);color:var(--ink);font:16px/1.55 "Avenir Next",Avenir,system-ui,sans-serif}
+a{color:inherit;text-decoration:none}
+a:hover{color:var(--gold)}
+a:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-offset:5px}
+.wrap{width:min(1160px,89%);margin:auto}
+header,nav,.actions,footer,.line,.key{display:flex;align-items:center;gap:24px}
+header,footer,.line,.key{justify-content:space-between}
+header{min-height:84px;border-bottom:1px solid var(--edge);position:relative;z-index:1}
+.brand{display:flex;align-items:center;gap:11px;font-size:20px;font-weight:600;letter-spacing:-.7px}
+.brand svg{width:35px;color:var(--gold)}
+nav,footer{font-size:14px}
+nav a[aria-current]{color:var(--gold)}
+.pill{padding:10px 19px;border:1px solid #ffffff4a;border-radius:50px;display:inline-flex;align-items:center;gap:16px;transition:background .2s}
+.pill:hover{background:#ffffff0d}
+.primary,.primary:hover{color:#07101b;background:var(--gold);font-weight:600;border-color:transparent}
+.primary:hover{background:#ffe0a9}
+.hero{position:relative;display:grid;grid-template-columns:46% 54%;align-items:center;min-height:clamp(510px,65vh,700px);padding:55px 0}
+.eyebrow,.num{font:12px/1.4 ui-monospace,monospace;letter-spacing:.13em;text-transform:uppercase;color:var(--mint)}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{font-family:"Iowan Old Style","Palatino Linotype",Georgia,serif;font-weight:400;line-height:1.03;letter-spacing:-.043em}
+h1{font-size:clamp(48px,6.3vw,85px);margin:20px 0 24px}
+em{color:var(--gold);font-weight:400}
+p{color:var(--muted);max-width:48ch}
+.lead{font-size:clamp(17px,1.45vw,20px);max-width:39ch}
+.actions{margin-top:30px;gap:14px;flex-wrap:wrap}
+.actions a{font-size:15px;padding:13px 22px}
+figure{position:relative;margin:0;align-self:stretch;display:flex;justify-content:center;align-items:flex-end}
+#cosmos{position:absolute;width:min(126%,calc(100% + 10vw));height:115%;top:-14%;left:50%;transform:translateX(-50%);pointer-events:none;z-index:-1}
+figcaption{width:min(350px,84%);text-align:center;font-size:13px;color:var(--muted)}
+.key{font:11px ui-monospace,monospace;text-transform:uppercase;letter-spacing:.1em}
+input{accent-color:var(--gold);cursor:pointer;display:block;width:100%;margin:10px 0}
+section,.chapter{padding:54px 0;border-top:1px solid var(--edge)}
+h2{font-size:clamp(36px,4vw,52px)}
+h3{font-size:30px;letter-spacing:-.025em;margin-bottom:10px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:32px;margin-top:32px}
+.route{display:flex;flex-direction:column;align-items:flex-start}
+.route p{flex:1;margin-bottom:14px}
+.route a,.line a,footer a,.textlink{color:var(--gold)}
+.route a:hover,.textlink:hover,footer a:hover,.line a:hover{text-decoration:underline}
+.route .actions{margin:0;gap:22px}
+.route .actions a{padding:0}
+.art{width:100%;height:160px;margin-bottom:23px;border-radius:13px;overflow:hidden;background:#0e1c2b}
+.art svg{width:100%;height:100%;display:block}
+.line{flex-wrap:wrap;gap:12px}
+.shelf{display:grid;grid-template-columns:1fr 1fr;gap:0 52px;margin:27px 0 4px}
+.shelf a{display:flex;justify-content:space-between;gap:12px;align-items:center;border-bottom:1px solid var(--edge);padding:16px 0}
+.shelf a span{color:var(--muted);font-size:14px}
+.shelf a:hover span{color:inherit}
+.num{display:block;margin-bottom:18px}
+footer{border-top:1px solid var(--edge);padding:30px 0 50px;color:var(--muted);flex-wrap:wrap}
+[data-view=home] #roadmap,[data-view=roadmap] #home{display:none}
+#roadmap{max-width:940px;margin:auto}
+.intro{padding:76px 0 54px}
+.intro h1{font-size:clamp(52px,6.4vw,85px)}
+.intro p{max-width:58ch;font-size:19px}
+.chapter{display:grid;grid-template-columns:28% 1fr;gap:25px;padding:42px 0}
+.chapter h2{font-size:35px}
+.chapter h3{font-size:25px;margin:0 0 7px}
+.chapter p{max-width:62ch}
+.chapter article+article{margin-top:26px}
+.chapter:nth-child(3) .num{color:var(--gold)}
+.chapter:last-child .num{color:var(--muted)}
+@media(max-width:840px){
+  .hero{grid-template-columns:1fr;gap:10px;padding:50px 0 40px}
+  h1{font-size:clamp(42px,13vw,80px)}
+  figure{height:clamp(315px,67vw,460px)}
+  #cosmos{width:111%;height:108%;top:-10%}
+  .grid,.shelf{grid-template-columns:1fr}
+  .route{max-width:550px}
+  .route p{max-width:100%}
+  .art{height:190px}
+  .chapter{grid-template-columns:1fr}
+  nav{gap:16px}
+}
+@media(max-width:600px){
+  header{flex-wrap:wrap;gap:14px;padding:20px 0}
+  header nav{order:2;width:100%;justify-content:space-between}
+  header .pill{padding:7px 13px}
+  .actions a{padding:11px 15px;font-size:14px}
+  .actions{gap:10px}
+  .shelf a span{text-align:right}
+  section{padding:38px 0}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<a class="brand" href="/"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" aria-hidden="true"><ellipse cx="20" cy="20" rx="19" ry="8" transform="rotate(-36 20 20)"/><ellipse cx="20" cy="20" rx="19" ry="8" transform="rotate(36 20 20)"/><circle cx="20" cy="20" r="3" fill="currentColor"/></svg>Mind Gym</a>
+<nav aria-label="Main"><a href="/#sessions">Sessions</a><a href="/#setup">Setup</a><a href="/roadmap" id="roadLink">Roadmap</a></nav>
+<a class="pill" href="/play?fit=live#galaxy">Check fit ↗</a>
+</header>
+<main id="home">
+<div class="hero">
+<div>
+<div class="eyebrow">Live EEG · Solo and co-op</div>
+<h1>Shape a galaxy<br><em>with your mind.</em></h1>
+<p class="lead">Watch stars gather as your brainwaves change. Practice on your own or put on two headsets and play together.</p>
+<div class="actions"><a class="pill primary" href="/play#galaxy">Open Galaxy ↗</a><a class="pill" href="/play?simulate=random#galaxy">▷ &nbsp;Try a demo</a></div>
+</div>
+<figure>
+<canvas id="cosmos" aria-hidden="true"></canvas>
+<figcaption><label for="strength">Slide to explore a simulated signal</label>
+<input id="strength" type="range" min="0" max="100" value="95">
+<div class="key"><span>Scatter</span><span>Gather</span></div></figcaption>
+</figure>
+</div>
+<section id="sessions">
+<div class="line"><h2>Choose a session</h2><a href="#views">All views ↓</a></div>
+<div class="grid">
+<article class="route">
+<div class="art"><svg viewBox="0 0 360 160" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><radialGradient id="dawn"><stop stop-color="#377061"/><stop offset="1" stop-color="#0b222a"/></radialGradient></defs><rect width="360" height="160" fill="url(#dawn)"/><circle cx="210" cy="60" r="34" fill="#ffe2a1"/><path fill="#123635" d="M0 123Q70 100 165 127T360 105V160H0"/><path fill="#0a2026" d="M0 160Q170 110 360 144V160"/><g id="tree"/></svg></div>
+<span class="num">01 &nbsp; / &nbsp; One player</span>
+<h3>Practice</h3><p>Grow a tree or light a constellation over many sessions. Every second in your target range counts.</p>
+<div class="actions"><a href="/play#practice">Start practice ↗</a><a href="/play?demo#practice">Demo</a></div>
+</article>
+<article class="route">
+<div class="art"><svg viewBox="0 0 360 160" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><radialGradient id="blue"><stop stop-color="#2f426b"/><stop offset="1" stop-color="#101c34"/></radialGradient><radialGradient id="halo"><stop stop-color="#fff6cd"/><stop offset=".24" stop-color="#ffcb7c" stop-opacity=".6"/><stop offset="1" stop-color="#ffc78a" stop-opacity="0"/></radialGradient></defs><rect width="360" height="160" fill="url(#blue)"/><g id="stars"/><path d="M65 55 109 45 145 63 183 71 202 114 269 107 293 52 183 71" fill="none" stroke="#ffdaa5"/></svg></div>
+<span class="num">02 &nbsp; / &nbsp; Two players</span>
+<h3>Co-op</h3><p>Light the Big Dipper, grow a tree, play a duet, match signals or lift a ball through a hoop. Each game has two versions.</p>
+<div class="actions"><a href="/play?game=dipper#co-op">Play together ↗</a><a href="/play?demo&game=dipper#co-op">Demo</a></div>
+</article>
+<article class="route">
+<div class="art"><svg viewBox="0 0 360 160" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="360" height="160" fill="#171b30"/><g id="waves"/></svg></div>
+<span class="num">03 &nbsp; / &nbsp; One or two players</span>
+<h3>Explore</h3><p>See your signal as a shifting aurora. Turn on Tones or Compass to hear it change with your eyes closed.</p>
+<div class="actions"><a href="/play#aurora">Open Aurora ↗</a><a href="/play?simulate=random#aurora">Demo</a></div>
+</article>
+</div>
+</section>
+<section id="setup">
+<div class="line"><h2>Your first session</h2><a href="/play?fit=demo#galaxy">See a sample fit check ↗</a></div>
+<div class="grid">
+<article><span class="num">01 / Connect</span><p>Start the hub and headset streams. In <a class="textlink" href="/play#galaxy">Galaxy</a>, use Players to select one headset or play together.</p></article>
+<article><span class="num">02 / Check fit</span><p>Open <a class="textlink" href="/play?fit=live#galaxy">Sensor fit</a>. Check both ears and both brows. Adjust the band if an electrode stays flat or clipped.</p></article>
+<article><span class="num">03 / Calibrate</span><p>Choose Calibrate in the toolbar. Rest your gaze on the star for visual games, or select eyes closed for audio sessions.</p></article>
+</div>
+</section>
+<section id="views">
+<h2>All views</h2>
+<div class="shelf">
+<a href="/play#galaxy">Galaxy <span>Spiral of stars ↗</span></a>
+<a href="/play#aurora">Aurora <span>Moving light ↗</span></a>
+<a href="/play#practice">Practice <span>Solo progress ↗</span></a>
+<a href="/play#co-op">Co-op <span>Five shared games ↗</span></a>
+<a href="/play#synchrony">Synchrony <span>Compare two signals ↗</span></a>
+<a href="/play#tug-of-war">Tug of war <span>Pull the orb ↗</span></a>
+<a href="/play#kaleidoscope">Kaleidoscope <span>Changing patterns ↗</span></a>
+<a href="/play#brain">Brain <span>3D electrode map ↗</span></a>
+<a href="/play#network">Network <span>Electrode connections ↗</span></a>
+<a href="/play#raw-signal">Raw signal <span>Channel waveforms ↗</span></a>
+<a href="/play#signal-check">Signal check <span>Test a response ↗</span></a>
+</div>
+</section>
+</main>
+<main id="roadmap">
+<div class="intro"><div class="eyebrow">Mind Gym &nbsp; / &nbsp; Roadmap</div>
+<h1>Where we’re <em>going.</em></h1>
+<p>We’re building ways to see, hear and share EEG signals. Here’s what works today and which ideas still need testing.</p></div>
+<section class="chapter"><div><span class="num">Available · v1.16</span><h2>Play today</h2></div>
+<div><article><h3><a href="/play?fit=demo#galaxy">Headset setup ↗</a></h3><p>Choose a headset, name it, see the battery level and check each electrode. Save separate resting baselines for eyes open and closed.</p></article>
+<article><h3><a href="/play?demo#practice">Solo practice ↗</a></h3><p>Grow a tree across two hours of practice or build constellations. Local profiles keep separate histories. Guest skips session logging.</p></article>
+<article><h3><a href="/play?demo&game=hoop#co-op">Two-player games ↗</a></h3><p>Five games each have two versions. Try Resonance Hoop with gravity on or off, or build a chord in Duet.</p></article>
+<article><h3><a href="/play?simulate=random#galaxy">Visual and audio feedback ↗</a></h3><p>Watch a galaxy form, hear a marker change with Tones or Compass, or inspect the underlying waveforms.</p></article></div></section>
+<section class="chapter"><div><span class="num">Proposed</span><h2>Next to test</h2></div><div>
+<article><h3>A soundtrack for Galaxy</h3><p>Try an ambient chord that resolves as stars gather. Can a player follow the change with their eyes closed?</p></article>
+<article><h3>Shared harmony</h3><p>Give each player a distinct musical part. Listen for a third sound when both players rise above their own baselines.</p></article>
+<article><h3>A clearer practice history</h3><p>Compare holds across days using the same marker and eye condition. Show signal quality alongside progress so poor contact is easier to spot.</p></article>
+</div></section>
+<section class="chapter"><div><span class="num">Deferred</span><h2>Research ideas</h2></div><div>
+<article><h3>Work rhythms and breaks</h3><p>Could a short check help someone decide when to start a task? First compare predictions with completed work. Keep work prompts outside the practice experience.</p></article>
+<article><h3>What the measures mean</h3><p>A practice tree represents time spent in a chosen EEG range. It cannot establish brain growth, productivity or the quality of a meditation session.</p></article>
+</div></section>
+</main>
+<footer><span>Mind Gym &nbsp; · &nbsp; v1.16</span><a href="/">Home</a><a href="/roadmap">Roadmap</a><a href="/play?demo#practice">Try without a headset ↗</a></footer>
+</div>
+<script src="/home.js"></script>
+</body>
+</html>
