@@ -150,3 +150,24 @@ keyed by channel count.
 - The quality thresholds were tuned on one Enobio with dry electrodes and one
   Muse. Expect to adjust `MIN_SD`, `MAX_SD` and the marker `RANGES` in `hub.py`.
 - LZC is an uncalibrated placeholder.
+
+## Beat Detective v0.1
+
+Start the hub as above and visit `/beat`. No account or additional configuration
+is required. Use headphones at low volume. Demo generates a noisy sine wave
+at the correct tempo to test the game. Select a real stream for an experiment.
+The hub excludes streams with "sim" in their names. Check signal quality
+before starting and keep still. Each round plays eight seconds of synthesized
+drums at a random 120 or 144 BPM. Choose your answer after the loop.
+
+The detector compares power at the beat and twice the beat against adjacent
+0.2 Hz bins in the last five seconds of filtered, channel-averaged EEG.
+It receives no audio or answer. A silent round uses a random hidden label.
+Scores stay in the tab, separately for each source and condition, until reload.
+For a smoke test, play a demo round, try a silent round, then stop a round.
+Only the first two should count, each in its own tally.
+
+This pilot measures two-way tempo discrimination. Motion, headphone artifacts
+and noise can produce matches. Silent trials check the game logic but cannot
+exclude movement or audio interference. Test those separately before drawing
+conclusions about brain activity.

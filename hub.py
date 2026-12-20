@@ -508,6 +508,26 @@ class Hub:
             self.sync_fake()
         return ws
 
+    async def beat_page(self, request):
+        return web.FileResponse(HERE / "beat.html", headers={"Cache-Control": "no-store"})
+
+    async def beat(self, request):
+        headers = {"Cache-Control": "no-store"}
+        if "id" not in request.query:
+            return web.json_response([{"id": k, "name": h.name,
+                                       "ready": bool(h.good and time.time() - h.last_seen < 0.5)}
+                                      for k, h in self.headsets.items()
+                                      if "sim" not in h.name.lower()], headers=headers)
+        h = self.headsets.get(request.query["id"])
+        result = None
+        if h and time.time() - h.last_seen < 0.5 and len(h.ts) >= h.n(5):
+            ts = h.ts[-h.n(5):]
+            if abs(ts[-1] - ts[0] - 5) < 0.08 and np.max(np.diff(ts)) < 0.08:
+                x = h.signal(5)
+                if x is not None and np.isfinite(x).all():
+                    result = {"samples": x.tolist(), "fs": h.fs}
+        return web.json_response(result, headers=headers)
+
     async def index(self, request):
         return web.FileResponse(HERE / "index.html", headers={"Cache-Control": "no-store"})
 
@@ -539,7 +559,8 @@ def main():
         from muse_sim import EnobioSim
         hub.fake = EnobioSim().start()
     app = web.Application()
-    app.add_routes([web.get("/", hub.index), web.get("/ws", hub.ws_handler)])
+    app.add_routes([web.get("/", hub.index), web.get("/ws", hub.ws_handler),
+                    web.get("/beat", hub.beat_page), web.get("/beat/window", hub.beat)])
 
     async def start_tasks(app):
         app["tasks"] = [asyncio.create_task(hub.discover()), asyncio.create_task(hub.tick())]

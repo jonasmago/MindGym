@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beat Detective · Mind Gym</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at top,#202041,#090b14 70%);min-height:100vh;color:#eef1ff;font:16px/1.5 system-ui;color-scheme:dark}
+main{width:min(92%,620px);margin:auto;padding:5vh 0}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header,footer,small{font-size:13px;color:#b4b8d2}
+a{color:#98efdf;text-decoration:none}
+h1{font-size:clamp(34px,7vw,56px);letter-spacing:-.05em;line-height:1;margin:36px 0 12px}
+p{color:#c5c8dd;margin:10px 0 22px}
+section{background:#131628;border:1px solid #363952;border-radius:22px;padding:5%}
+select,button{font:inherit;padding:12px;border:1px solid #494e70;background:#1d223a;border-radius:12px;max-width:100%;cursor:pointer}
+button{font-weight:650;flex:1}
+button:hover{border-color:#98efdf}
+#play{background:#94f1d6;color:#12201c}
+#stage{text-align:center;margin:30px auto 20px}
+#result{display:block;font-size:25px;letter-spacing:-.03em}
+#meter{height:4px;background:#333751;margin:24px 0;border-radius:4px}
+#fill{height:100%;background:#98efdf}
+footer{padding:18px 0}
+[hidden]{display:none}
+#note{display:block;margin-top:14px}
+</style>
+<main>
+<header><a href="/">← Mind Gym</a><span>EXPERIMENT &nbsp; / &nbsp; v0.1</span></header>
+<h1>Beat Detective</h1>
+<p>Can your EEG pick out the tempo? Listen to a short drum loop, then race the detector to name the beat.</p>
+<section>
+<div class="row">
+<select id="source" aria-label="Signal source"><option value="">Demo · synthetic EEG</option></select>
+<label><input type="checkbox" id="silent"> Silent control</label>
+</div>
+<small id="note"></small>
+<div id="stage" aria-live="polite">
+<strong id="result">120 or 144 BPM?</strong>
+<span id="detail">Keep still. Relax your jaw. Resist tapping.</span>
+</div>
+<div id="meter"><div id="fill" style="width:0"></div></div>
+<div class="row" id="choices" hidden>
+<button data-bpm="120">120 BPM</button><button data-bpm="144">144 BPM</button>
+</div>
+<div class="row"><button id="play">Play round</button></div>
+</section>
+<footer><span id="score"></span><span>Chance · 50%</span></footer>
+<small>Use headphones at low volume. A match can come from movement or electrical interference. This tests two tempos, not genre recognition. Silent rounds compare guesses with a random label.</small>
+</main>
+<script>
+const el = id => document.getElementById(id)
+const source = el('source'), silent = el('silent'), play = el('play')
+const result = el('result'), detail = el('detail'), choices = el('choices')
+let ctx, timer, answer, prediction, running = false
+const totals = new Map()
+function stats(){
+  const key = JSON.stringify([source.value,silent.checked])
+  if(!totals.has(key)) totals.set(key,{n:0,human:0,eeg:0})
+  return totals.get(key)
+}
+function refresh(){
+  const s = stats()
+  el('score').textContent = (silent.checked ? 'Silent' : 'Music') +
+    (silent.checked ? '' : '  ·  You '+s.human+'/'+s.n) +
+    (source.value ? '  ·  EEG ' : '  ·  Demo ')+s.eeg+'/'+s.n
+  const ready = source.selectedOptions[0]?.dataset.ready==='true'
+  play.disabled = Boolean(source.value && !ready)
+  el('note').textContent = source.value ?
+    (ready ? 'Live input · Signal detected' : 'Waiting for a usable signal. Check electrode contact in Mind Gym.') :
+    'Demo uses generated signals. Connect an EEG stream to select it above.'
+  play.textContent = silent.checked ? 'Start silent round' : 'Play round'
+}
+function reset(){
+  result.textContent = '120 or 144 BPM?'
+  detail.textContent = 'Keep still. Relax your jaw. Resist tapping.'
+  el('fill').style.width = '0'
+  refresh()
+}
+source.onchange = silent.onchange = reset
+async function devices(){
+  if(running) return
+  try{
+    const list = await (await fetch('/beat/window')).json()
+    if(running) return
+    const selected = source.value
+    if(selected && !list.some(d=>d.id===selected)) list.push({name:'Disconnected',id:selected})
+    source.replaceChildren(source.options[0],...list.map(d=>{
+      const option=new Option(d.name,d.id)
+      option.dataset.ready=String(d.ready)
+      return option
+    }))
+    source.value = selected
+    refresh()
+  }catch{ if(!running && source.value) { play.disabled=true; el("note").textContent="Waiting for the hub." } }
+}
+devices()
+setInterval(devices,3000)
+refresh()
+
+// The detector receives only samples and sampling rate. Compare each line
+// to its two adjacent Fourier bins to reduce bias toward slower rhythms.
+function detect({samples,fs}){
+  function power(f){
+    let a=0,b=0
+    samples.forEach((x,i)=>{
+      const phase=2*Math.PI*f*i/fs
+      a+=x*Math.cos(phase)
+      b+=x*Math.sin(phase)
+    })
+    return a*a+b*b
+  }
+  function strength(bpm){
+    return [1,2].reduce((sum,h)=>{
+      const f=h*bpm/60
+      return sum+Math.log1p(2*power(f)/(1e-9+power(f-.2)+power(f+.2)))
+    },0)
+  }
+  return strength(120)>strength(144) ? 120 : 144
+}
+function fake(){
+  return {fs:128,samples:Array.from({length:640},(_,i)=>
+    Math.random()-.5+(silent.checked?0:.15*Math.sin(2*Math.PI*i*answer/60/128)))}
+}
+function drums(){
+  // Schedule the entire loop on the audio clock. No beat-synchronous visuals.
+  const start=ctx.currentTime+.08
+  for(let i=0;i*30/answer<8;i++){
+    const t=start+i*30/answer, hat=i%2
+    const osc=ctx.createOscillator(), gain=ctx.createGain()
+    osc.type=hat?'triangle':'sine'
+    osc.frequency.setValueAtTime(hat?3200:155,t)
+    osc.frequency.exponentialRampToValueAtTime(hat?1900:49,t+.06)
+    gain.gain.setValueAtTime(0,t)
+    gain.gain.linearRampToValueAtTime(hat ? .018 : .23,t+.003)
+    gain.gain.exponentialRampToValueAtTime(.00001,t+(hat ? .05 : .22))
+    osc.connect(gain).connect(ctx.destination)
+    osc.start(t)
+    osc.stop(t+.23)
+  }
+}
+function finish(title,caption){
+  clearTimeout(timer)
+  if(ctx) ctx.close()
+  ctx=null
+  running=source.disabled=silent.disabled=play.hidden=false
+  choices.hidden=true
+  result.textContent=title
+  detail.textContent=caption
+  refresh()
+}
+function reveal(guess){
+  const s=stats()
+  s.n++
+  s.human+=Number(guess===answer)
+  s.eeg+=Number(prediction===answer)
+  finish((silent.checked?'Random label · ':'Beat · ')+answer+' BPM',
+    (guess?'You chose '+guess+' · ':'')+(source.value?'EEG':'Demo')+' chose '+prediction)
+}
+choices.querySelectorAll('button').forEach(b=>b.onclick=()=>reveal(Number(b.dataset.bpm)))
+play.onclick=async()=>{
+  running=source.disabled=silent.disabled=true
+  answer=Math.random()<.5?120:144
+  play.textContent='Stop'
+  play.onclick=stopRound
+  try{
+    if(!silent.checked){
+      ctx=new AudioContext()
+      const audio=ctx
+      await audio.resume()
+      if(ctx!==audio) return
+      drums()
+    }
+    result.textContent=silent.checked?'Stay still':'Listen'
+    detail.textContent='Keep your eyes on the center.'
+    el('fill').animate([{width:'0%'},{width:'100%'}],8000)
+    timer=setTimeout(collect,8000)
+  }catch{stopRound('Audio unavailable. Try again.')}
+}
+const startRound=play.onclick
+function stopRound(message){
+  finish('Round skipped',typeof message==='string'?message:'No score recorded.')
+  play.onclick=startRound
+  el('fill').getAnimations().forEach(a=>a.cancel())
+}
+async function collect(){
+  const round=timer
+  try{
+    const data=source.value ? await (await fetch('/beat/window?id='+encodeURIComponent(source.value))).json() : fake()
+    if(!running || timer!==round) return
+    if(!data) return stopRound('Check the headset signal and try again.')
+    prediction=detect(data)
+    play.onclick=startRound
+    if(silent.checked) return reveal(null)
+    result.textContent='What did you hear?'
+    detail.textContent='The detector has made its choice.'
+    choices.hidden=false
+    play.hidden=true
+  }catch{if(running && timer===round) stopRound('Signal unavailable. Try again.')}
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden && running) stopRound()})
+</script>
+</html>
