@@ -23,6 +23,7 @@ def test_practice():
           window.feed=(t,v=.5,ready=true,calibration={active:false})=>{
             live=true; heartbeat=performance.now();
             const p={name:'Muse-X',ready,calibrated:true,sampleTime:t,fresh:true,
+                     sensors:{TP9:ready,TP10:ready,AF7:ready,AF8:false},
                      levels:new Proxy({},{get:()=>v}),raw:{}};
             onData({players:[p],calibration,pairs:[],stale:[]});
           };
@@ -39,7 +40,9 @@ def test_practice():
         click('#pend')
         score, = ev('logs()')
         assert score['clean'] == score['inside'] == 50 and score['best'] == 40, score
+        assert score['measured']==50.25 and score['goodTime']==37.5, score
         click('#pjournal')
+        assert '75% of sensor readings usable' in page.inner_text('#journalItems')
         assert '0:50' in page.inner_text('#journalItems')
         click('#pclose')
         page.select_option('#puser', 'add')

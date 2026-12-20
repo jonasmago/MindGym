@@ -377,3 +377,22 @@ that browser can see summaries. Clearing site data erases progress. Guest
 and Demo skip session logging. Guest calibration still updates the shared
 headset baseline. Run `python3 smoke_practice.py` with Playwright and Chromium
 for offline scoring and profile tests. It uses synthetic data.
+
+### Sensor fit (1.15)
+
+Open [Sensor fit](http://localhost:8876/?fit=live#galaxy) from Headsets or
+click the four small bars beside a player. The bars show left ear, left brow,
+right brow and right ear in that order. The panel can also show standby
+headsets. [See example](http://localhost:8876/?fit=demo#galaxy) uses labeled
+sample diagrams without changing the live input.
+
+The signal check estimates usability from the filtered EEG window and amplifier
+limits. It cannot directly measure electrode impedance. The fit prompt waits
+1.8 seconds when all four readings fail. Scoring still responds immediately.
+Practice and History show the time-weighted mean share of usable sensors
+during measured intervals, including poor readings. Pauses and missing data
+are excluded. The monitored duration appears beside the percentage.
+
+Run `python3 -m unittest`, `python3 smoke_players.py` and
+`python3 smoke_practice.py` to test classification, live UI updates, stale
+data, player selection and session summaries with synthetic signals.

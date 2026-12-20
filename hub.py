@@ -105,6 +105,7 @@ class Headset:
         self.buf = np.zeros((0, len(self.keep)))  # kept channels; the markers use only self.cols
         self.ts = np.zeros(0)
         self.fallback = False
+        self.sensor_issues = {}
         self.ok = None  # per kept channel: does it currently carry a usable signal
         self.good = 0  # how many of the chosen channels currently carry a usable signal
         self.last_seen = time.time()
@@ -144,6 +145,12 @@ class Headset:
         sd = w.std(axis=0)
         ok = ~railed & (sd > MIN_SD) & (sd < MAX_SD)
         self.ok = ok
+        self.sensor_issues = {}
+        if self.layout:
+            for i, name in enumerate(self.layout.names):
+                if not ok[i]:
+                    self.sensor_issues[name] = ("flat" if sd[i] <= MIN_SD else
+                                                "clipped" if railed[i] else "noisy")
         pick = np.zeros(len(ok), bool)
         pick[self.cols] = True
         self.good = int((ok & pick).sum())
@@ -611,6 +618,7 @@ class Hub:
                 "ready": raw is not None,
                 "calibrated": h.cal is not None,
                 "good": h.good, "channels": len(h.cols), "fs": h.fs, "fallback": h.fallback,
+                "sensorIssues": h.sensor_issues if h.layout and h.ok is not None else {},
                 "sensors": dict(zip(h.layout.names, h.ok.tolist())) if h.layout and h.ok is not None else {},
                 "check": h.check(),
                 "raw": raw or {},

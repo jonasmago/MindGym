@@ -64,5 +64,35 @@ with sync_playwright() as p:
     check("players.length===1 && rawState.names.length===2")
     ev("setMode(modes.findIndex(m=>m.pair));setSimMode('demo');feed('')")
     check("!syncPause() && !$('links').innerText.includes('Spare')")
+    ev("""() => {
+      setSimMode('off');setMode(modes.findIndex(m=>m.stars));choosePlayer('');
+      window.fitFeed=(good, fresh=true)=>{
+        live=true;heartbeat=performance.now();
+        const players=['AAAA','BBBB'].map(id=>({
+          name:'Muse-EEG (0000-'+id+')', ready:good, calibrated:true, fresh,
+          sensors:{TP9:good,AF7:good,AF8:false,TP10:good},
+          sensorIssues:{AF8:'flat'}, levels:new Proxy({},{get:()=>.7}),raw:{}
+        }));
+        onData({players,calibration:{active:false},pairs:[],stale:[]});
+      };
+      fitFeed(true);
+    }""")
+    a.locator('.fitMeter').first.click(timeout=3000)
+    ev("fitFeed(true)")
+    check("fitPanel.open && document.querySelectorAll('.fitCard svg').length===2")
+    check("$('fitCards').innerText.includes('right eyebrow')")
+    ev("fitFeed(false)")
+    check("$('links').innerText.includes('Checking signal')")
+    ev("for(const name of fitSince.keys())fitSince.set(name,performance.now()-2000);fitFeed(false)")
+    check("$('links').innerText.includes('Check fit')")
+    ev("fitFeed(true,false)")
+    check("$('fitCards').innerText.includes('Waiting for fresh') && !$('fitCards').innerText.includes('right eyebrow')")
+    a.click('#fitPreview')
+    check("$('fitTitle').textContent.includes('Demo')")
+    a.click('#fitClose')
+    a.click('#bands')
+    a.get_by_role('button',name='Sensor fit',exact=True).click(timeout=3000)
+    ev("fitFeed(true)")
+    check("fitPanel.open && $('fitCards').innerText.includes('right eyebrow')")
     assert not errors
     print('Session checks passed')

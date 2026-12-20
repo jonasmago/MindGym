@@ -147,6 +147,27 @@
   #practice .tabs{display:inline-flex;padding:3px;border:1px solid #ffffff24;border-radius:30px}
   #practice .tabs button{border:none;font-size:13px}
   @media(max-width:840px){.garden{grid-template-columns:1fr;max-width:550px}#gardenArt{height:280px}}
+  #links .fitMeter{display:flex;align-items:center;gap:4px;color:#d9e5f6;padding:4px 8px;font-size:12px;border-color:#ffffff35;background:#060b14}
+  #links .fitMeter:hover{border-color:#8de6d6}
+  .fitMeter span{height:8px;width:6px;border-radius:2px;background:var(--tone)}
+  #fitPanel{box-sizing:border-box;width:fit-content;min-width:min(364px,94vw);max-width:94vw;max-height:90dvh;
+    border:1px solid #344156;border-radius:24px;color:#eaf3ff;background:linear-gradient(145deg,#132438,#0c1321 60%);padding:22px;cursor:auto}
+  #fitPanel::backdrop{background:#020710bf;backdrop-filter:blur(9px)}
+  #fitPanel header,.fitHead{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  #fitPanel h2{font-size:21px;font-weight:550;margin:0}
+  #fitPanel p{color:#acc1d9;margin:6px 0 0;line-height:1.5;font-size:13px}
+  #fitPanel button:hover{background:#233851}
+  #fitCards{display:flex;flex-wrap:wrap;gap:12px;max-width:680px;margin:18px 0}
+  .fitCard{min-width:0;flex:1 1 270px;border:1px solid #ffffff1f;border-radius:18px;padding:16px;background:#07101cc9}
+  .fitCard b{font-size:16px;overflow-wrap:anywhere}
+  .fitHead small{white-space:nowrap;color:#b5c9dd}
+  .fitCard svg{display:block;width:100%;max-width:330px;margin:8px auto}
+  .fitCard svg text{font:12px system-ui;fill:#d0dff0}
+  .fitCard svg .reading{fill:currentColor;font-size:11px}
+  .fitCard .advice{margin-top:9px;border-top:1px solid #ffffff1c;padding-top:11px;min-height:40px}
+  #fitPanel footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+  #fitPanel footer p{margin:0;max-width:460px}
+  @media(max-width:560px){#fitPanel{padding:14px}.fitCard{padding:12px}#links .fitMeter{padding:4px 5px}}
 </style>
 </head>
 <body>
@@ -175,6 +196,7 @@
    <div class="track13"><i id="pzone"></i><b id="zoneMark"></b></div>
    <div class="metrics"><div><small>Clean time</small><b id="ptotal"></b></div><div><small>In range</small><b id="pin"></b></div><div><small>Best hold</small><b id="pbest"></b></div></div>
    <div class="rowline"><button class="mint" id="pstart">Start session</button><button id="pend" hidden>Finish</button><span id="pscore" class="muted"></span></div>
+   <p class="muted" id="pquality" hidden></p>
    <p id="pwarn" role="alert" class="warm"></p>
   </div>
  </div>
@@ -184,7 +206,7 @@
   <form id="newPerson" hidden><h2>Create a local profile</h2><p>Anyone using this browser can see these summaries. Choose Guest to leave no history.</p><input id="personName" placeholder="First name or nickname" aria-label="Profile name" maxlength="24" required><button class="mint">Create</button></form>
  </dialog>
 </section>
-<div id="top" class="ui"><b>MIND GYM <small>1.14</small></b></div>
+<div id="top" class="ui"><b>MIND GYM <small>1.15</small></b></div>
 <div id="links" role="status" aria-live="polite" aria-atomic="true"></div>
 <div id="hint" class="ui"></div>
 <div id="panel" class="ui">
@@ -239,6 +261,12 @@
   <span class="tag" id="read" style="font-variant-numeric:tabular-nums;white-space:nowrap"></span>
 </div>
 <div id="bars"></div>
+<dialog id="fitPanel" aria-labelledby="fitTitle">
+  <header><h2 id="fitTitle">Sensor fit</h2><button id="fitClose">Close</button></header>
+  <p id="fitIntro"></p>
+  <div id="fitCards"></div>
+  <footer><p>Colors show EEG signal quality. Flat or clipped signals can mean poor contact. Noise can come from motion.</p><button id="fitPreview">See example</button></footer>
+</dialog>
 <div id="cal" role="dialog" aria-modal="true" aria-labelledby="calMsg"><div id="calInner">
   <div id="calIntro"><div id="calMsg">Finding your baseline</div><div id="calHelp"></div></div>
   <svg id="calStar" viewBox="0 0 136 136" aria-hidden="true">
@@ -330,6 +358,7 @@ function renderCalibration(cal) {
     return;
   }
   if (!showingCal) {
+    if(fitPanel.open)fitPanel.close();
     clearTimeout(fadeTimer); closeMenu();
     showingCal=true; calEl.className='on';
     $('calCancel').textContent='End calibration';
@@ -576,6 +605,8 @@ function updateControlsStatus() {
   document.querySelectorAll('[data-feedback]').forEach(el => el.textContent = feedback);
   showConnections();
 }
+// Keep the measurement live, but wait before prompting someone to adjust the band.
+const fitSince=new Map();
 function connectionLabels() {
   const age = performance.now() - heartbeat;
   if (age >= 3000 && simMode === 'off' && location.protocol !== 'file:') {
@@ -592,9 +623,15 @@ function connectionLabels() {
     const reading = batteries[name];
     const percent = reading?.percent;
     const old = !p || !reading?.fresh;
-    const state = p?.ready ? 'ok' : 'fit';
-    const detail = !p ? 'Reconnecting…' : !p.ready ? 'Check fit' : 'Live';
-    return [state, label, detail, percent, old, {name}];
+    const stale=p && (p.fresh===false || performance.now()-lastPacket>=1500);
+    const measuring=museLayout(p);
+    if(!p || stale || p.ready || !measuring)fitSince.delete(name);
+    else if(!fitSince.has(name))fitSince.set(name,performance.now());
+    const transient=fitSince.has(name) && performance.now()-fitSince.get(name)<1800;
+    const state = p?.ready && !stale ? 'ok' : transient ? 'demo' : 'fit';
+    const detail = !p ? 'Reconnecting…' : stale ? 'Waiting for data' :
+      p.ready ? 'Live' : transient ? 'Checking signal' : 'Check fit';
+    return [state, label, detail, percent, old, {name, sensors:museLayout(p)?sensorStatesFor(p):null}];
   });
   if (intent.required && names.length===1) labels.push(['demo','Waiting for a second headset']);
   const usable=availablePlayers.filter(p=>p.ready);
@@ -607,10 +644,11 @@ function connectionLabels() {
 }
 let lastLabels = '';
 function showConnections() {
+  refreshFit();
   const labels = connectionLabels(), key = JSON.stringify(labels);
   if (key === lastLabels) return;
   lastLabels = key;
-  $('links').replaceChildren(...labels.map(([state, label, detail, percent, old, {restart,message,name,choice,target}={}]) => {
+  $('links').replaceChildren(...labels.map(([state, label, detail, percent, old, {restart,message,name,choice,target,sensors}={}]) => {
     const item = document.createElement('span');
     item.className = 'band ' + state;
     if (detail) item.append(label);
@@ -639,6 +677,7 @@ function showConnections() {
       icon.style.setProperty('--pct', (known ? percent : 0) + '%');
       charge.append(icon, known ? (old ? 'Last ' : '') + percent + '%' : '—');
       charge.setAttribute('aria-label', known ? (old ? 'Last battery ' : 'Battery ') + percent + '%' : 'Battery unavailable');
+      if(sensors)item.append(fitMeter(name,sensors));
       item.append(charge);
       const edit=document.createElement('button');
       edit.className='editBand';
@@ -649,6 +688,133 @@ function showConnections() {
     }
     return item;
   }));
+}
+// Display the same filtered window the hub uses for scoring. Never infer poor
+// skin contact from high amplitude alone: blinks and movement can also do it.
+const electrodes=[
+  ['TP9','Left ear',84,114],['AF7','Left brow',123,48],
+  ['AF8','Right brow',177,48],['TP10','Right ear',216,114]
+];
+const sensorStates={
+  good:['Good','#70e4c0'], noisy:['Noisy','#ffd181'], flat:['Flat','#ff919b'],
+  clipped:['Clipped','#ff919b'], check:['Check','#ffd181'], missing:['No data','#8396b0']
+};
+function museLayout(p){
+  const keys=Object.keys(p?.sensors||{});
+  return keys.length===4 && electrodes.every(([key])=>keys.includes(key));
+}
+function sensorStatesFor(p){
+  const fresh=p && live && p.fresh!==false && performance.now()-lastPacket<1500;
+  return electrodes.map(([key])=>{
+    if(!fresh || typeof p.sensors?.[key]!=='boolean')return 'missing';
+    if(p.sensors[key])return 'good';
+    const reason=p.sensorIssues?.[key];
+    return ['flat','clipped','noisy'].includes(reason)?reason:'check';
+  });
+}
+function fitMeter(name,states){
+  const button=document.createElement('button');
+  button.className='fitMeter';
+  const count=states.filter(s=>s==='good').length;
+  button.title='Sensor fit · '+electrodes.map(([,label],i)=>label+' '+sensorStates[states[i]][0]).join(' · ');
+  button.setAttribute('aria-label','Sensor fit for '+shortName(name)+', '+count+' of 4 good');
+  for(const state of states){
+    const mark=document.createElement('span');
+    mark.style.setProperty('--tone',sensorStates[state][1]);
+    button.append(mark);
+  }
+  button.append(states.every(s=>s==='missing')?'—':count+'/4');
+  button.onclick=()=>openFit(name);
+  return button;
+}
+function fitMap(states){
+  // Static labels and palette only. Device names and user text stay in textContent.
+  return `<svg viewBox="0 0 300 186" role="img" aria-label="${electrodes.map(([,label],i)=>label+' '+sensorStates[states[i]][0]).join(', ')}">
+    <g stroke="#486280" stroke-width="1.5" fill="#102135">
+      <path d="M139 31 L150 18 161 31 M85 87 C65 75 70 123 87 122 M215 87 C235 75 230 123 213 122"/>
+      <ellipse cx="150" cy="99" rx="65" ry="71"/>
+      <path d="M84 115 Q78 85 95 60 Q150 26 205 60 Q222 85 216 115" stroke="#36516c" stroke-width="11" fill="none"/>
+      <path d="M84 115 Q78 85 95 60 Q150 26 205 60 Q222 85 216 115" stroke="#7b9bb8" stroke-width="1" fill="none"/>
+    </g>
+    ${electrodes.map(([key,label,x,y],i)=>{
+      const [title,color]=sensorStates[states[i]], left=x<150, lx=left?3:297, ly=y===48?31:145;
+      return `<g color="${color}" text-anchor="${left?'start':'end'}">
+        <path d="M${x} ${y} L${left?64:236} ${ly+4} H${lx}" fill="none" stroke="currentColor" opacity=".5"/>
+        <circle cx="${x}" cy="${y}" r="13" fill="currentColor" opacity=".14"/>
+        <circle cx="${x}" cy="${y}" r="7" fill="currentColor" stroke="#061122" stroke-width="2"/>
+        <text x="${lx}" y="${ly}">${label}</text>
+        <text class="reading" x="${lx}" y="${ly+18}">${key} · ${title}</text>
+      </g>`;
+    }).join('')}
+    <text x="150" y="99" text-anchor="middle" style="font-size:22px">${states.every(s=>s==='missing')?'—':states.filter(s=>s==='good').length+' / 4'}</text>
+    <text x="150" y="116" text-anchor="middle">good</text>
+  </svg>`;
+}
+function fitAdvice(states){
+  if(states.every(s=>s==='missing'))return 'Waiting for fresh sensor readings.';
+  if(states.every(s=>s==='flat'||s==='clipped'))return 'Check the whole band. Make sure it touches your forehead and rests behind both ears.';
+  const bad=states.findIndex(s=>s==='flat'||s==='clipped'||s==='check');
+  if(bad>=0){
+    const area=['behind your left ear','above your left eyebrow','above your right eyebrow','behind your right ear'][bad];
+    return 'Check the fit '+area+'. Move any hair away from the sensor.';
+  }
+  if(states.includes('noisy'))return 'Hold still and relax your jaw. If noise continues, check the band position.';
+  return states.includes('missing')?'Waiting for all four sensors.':'All four sensors look good. Keep the band in this position.';
+}
+const fitPanel=$('fitPanel');
+let fitFirst='', fitPreview=false, fitKey='';
+function openFit(first='',preview=false){
+  closeMenu();fitFirst=first;fitPreview=preview;fitKey='';
+  if(!fitPanel.open)fitPanel.showModal();
+  document.title=(preview?'Sensor fit demo':'Sensor fit')+' — Mind Gym';
+  refreshFit();
+}
+fitPanel.onclose=()=>{
+  document.title=modes[mode].name+' — Mind Gym';
+  const url=new URL(location.href);
+  url.searchParams.delete('fit');
+  if(location.search!==url.search)history.replaceState(null,'',url);
+};
+$('fitClose').onclick=()=>fitPanel.close();
+$('fitPreview').onclick=()=>openFit(fitFirst,!fitPreview);
+function refreshFit(){
+  if(!fitPanel.open)return;
+  const cards=$('fitCards');
+  const names=[...new Set([fitFirst,...availablePlayers.map(p=>p.name),...knownBands].filter(Boolean))];
+  const items=fitPreview ? [
+    {title:'Example A',states:['noisy','good','good','good'],info:'Example · 3 usable sensors'},
+    {title:'Example B',states:['good','good','flat','good'],info:'Example · 3 usable sensors'}
+  ] : names.map(name=>{
+    const p=availablePlayers.find(v=>v.name===name);
+    const stale=!live || performance.now()-lastPacket>=1500 || p?.fresh===false;
+    const power=batteries[name];
+    const battery=Number.isFinite(power?.percent)?(stale||!p||!power.fresh?'Last ':'')+power.percent+'%':'';
+    const states=museLayout(p)||(!Object.keys(p?.sensors||{}).length && /muse/i.test(name))?sensorStatesFor(p):null;
+    const info=!p?'Offline':stale?'Waiting for fresh data':
+      [p.calibrated?'Calibrated':'No baseline',eyeLabel(eyes),p.fallback&&states?'Using forehead sensors':''].filter(Boolean).join(' · ');
+    return {title:deviceLabel(name),battery,states,info,other:!states && p && !stale?sensorText(p):''};
+  });
+  const key=JSON.stringify([fitPreview,items]);
+  if(fitKey===key)return;
+  fitKey=key;
+  $('fitTitle').textContent=fitPreview?'Sensor fit · Demo':'Sensor fit';
+  $('fitPreview').textContent=fitPreview?'Show headsets':'See example';
+  $('fitIntro').textContent=fitPreview?'Sample readings only. Your live session is unchanged.':
+    items.length?'View from above, with your left ear on the left.':'Waiting for a headset. Try the example to see how the sensors look.';
+  cards.replaceChildren();
+  for(const item of items){
+    const card=document.createElement('section');
+    card.className='fitCard';
+    card.innerHTML='<div class="fitHead"><b></b><small></small></div><p></p>';
+    card.querySelector('b').textContent=item.title;
+    card.querySelector('small').textContent=item.battery||'';
+    card.querySelector('p').textContent=item.info;
+    if(item.states)card.insertAdjacentHTML('beforeend',fitMap(item.states));
+    const advice=document.createElement('div');
+    advice.className='advice';
+    advice.textContent=item.states?fitAdvice(item.states):item.other||'No signal data.';
+    card.append(advice);cards.append(card);
+  }
 }
 function fitText(p) {
   const sensors = p.sensors || {};
@@ -665,6 +831,10 @@ function editBands(selected) {
     menu.classList.add('bandEditor');
     guide.textContent='Edit '+shortName(selected)+' in this browser.';
   }
+  const fit=document.createElement('button');
+  fit.textContent='Sensor fit';
+  fit.onclick=()=>openFit(selected);
+  menu.append(fit);
   if (localControls && !selected) {
     const note = document.createElement('div');
     note.className = 'guide'; note.dataset.feedback = ''; note.textContent = feedback;
@@ -708,7 +878,8 @@ function editBands(selected) {
       const p = availablePlayers.find(v => v.name === row.name);
       const power=batteries[row.name];
       const charge=Number.isFinite(power?.percent) ? ((!p || !power.fresh ? 'Last ' : '')+power.percent+'% · ') : '';
-      row.info.textContent = charge + (p ? fitText(p) + ' · ' + (p.ready ? p.fallback ? 'Using forehead' : 'Ready' : 'Checking signal') +
+      const stale=p && (!live || p.fresh===false || performance.now()-lastPacket>=1500);
+      row.info.textContent = charge + (stale ? 'Waiting for fresh data' : p ? fitText(p) + ' · ' + (p.ready ? p.fallback ? 'Using forehead' : 'Ready' : 'Checking signal') +
         (p.calibrated ? ' · Calibrated' : ' · No baseline') : 'Offline');
     }
   };
@@ -2578,7 +2749,7 @@ function place(e) {
 addEventListener('mousemove', place);
 addEventListener('fullscreenchange', () => { lastY = innerHeight / 2; place(); });
 addEventListener('keydown', e => {
-  if (calEl.classList.contains('on') || $('pmodal').open) return;
+  if (calEl.classList.contains('on') || $('pmodal').open || fitPanel.open) return;
   if (e.key === 'Escape') closeMenu();
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
   if (e.key === 'f') fullscreen();
@@ -2644,6 +2815,24 @@ const practice=(()=>{
       lastWrite=Date.now();
     }
   }
+  // Mean fraction of usable electrodes over measured intervals. Include bad
+  // readings even when scoring stops. A missing packet is not a measurement.
+  let qualityStamp=null;
+  function trackQuality(p){
+    if(!current || paused || !p || p.name!==current.name || !p.fresh || !Number.isFinite(p.sampleTime)){
+      qualityStamp=null;return;
+    }
+    const readings=Object.values(p.sensors||{});
+    if(!readings.length){qualityStamp=null;return;}
+    const dt=qualityStamp===null?0:p.sampleTime-qualityStamp;
+    qualityStamp=p.sampleTime;
+    if(dt<=0 || dt>.55)return;
+    current.measured+=dt;
+    current.goodTime+=dt*readings.filter(Boolean).length/readings.length;
+  }
+  function qualityLabel(r){
+    return r?.measured>0?Math.round(100*r.goodTime/r.measured)+'% of sensor readings usable':'';
+  }
   function clearHold(){lastStamp=null;hold=0;priorIn=false;}
   function finish(){
     if (current) {
@@ -2691,7 +2880,7 @@ const practice=(()=>{
     add('Time in range by marker',Object.entries(totals).map(([m,s])=>m+' '+clock(s)).join(' · ')||'No saved practice yet.');
     for(const r of records){
       add(new Date(r.start).toLocaleString(),r.check ? 'Work check · '+r.correct+'/15 · '+r.misses+' missed · '+r.falseHits+' false taps':
-        [r.marker,eyeLabel(r.eyes),targets[r.zone],clock(r.clean)+' clean',clock(r.inside)+' in range',clock(r.best)+' best hold'].join(' · '));
+        [r.marker,eyeLabel(r.eyes),targets[r.zone],clock(r.clean)+' clean',clock(r.inside)+' in range',clock(r.best)+' best hold',qualityLabel(r)].filter(Boolean).join(' · '));
     }
     modal('journalItems',(people[user]||'Guest')+' · History');
   };
@@ -2702,19 +2891,21 @@ const practice=(()=>{
     const p=players[0];
     if(!p || (current && p.name!==current.name))return 'Connect your headset';
     if(/-SIM(?:-|$)/i.test(p.name))return 'Simulation · use Demo';
-    if(!p.ready)return 'Check headset fit';
+    if(!p.fresh)return 'Waiting for fresh data';
+    if(!p.ready)return fitSince.has(p.name) && performance.now()-fitSince.get(p.name)<1800?'Checking signal':'Check headset fit';
     if(!p.calibrated || (owner[eyes+p.name]||'me')!==baselineUser())return 'Calibrate for this profile';
-    if(!p.fresh || !Number.isFinite(p.sampleTime) || !Number.isFinite(p.levels[markerEl.value]))return 'Waiting for fresh data';
+    if(!Number.isFinite(p.sampleTime) || !Number.isFinite(p.levels[markerEl.value]))return 'Waiting for fresh data';
     return '';
   }
   function start(){
     if(problem())return;
     summary=null;paused=false;clearHold();
-    current={id:uid(),start:Date.now(),name:players[0]?.name,marker:markerEl.value,eyes,
+    qualityStamp=null;
+    current={measured:0,goodTime:0,id:uid(),start:Date.now(),name:players[0]?.name,marker:markerEl.value,eyes,
       zone:$('ptarget').value,clean:0,inside:0,best:0,days:{}};
   }
   function pause(){
-    paused=true; clearHold();persist();
+    qualityStamp=null;paused=true; clearHold();persist();
   }
   $('pstart').onclick=()=>{
     if (!current) start();
@@ -2761,6 +2952,7 @@ const practice=(()=>{
       if(current && !paused)pause();
     }
     if(current && (markerEl.value!==current.marker || eyes!==current.eyes))finish();
+    trackQuality(players[0]);
     if(problem()){clearHold();value=null;return;}
     value=players[0].levels[markerEl.value]*100;
     sample(players[0].sampleTime,value);
@@ -2883,6 +3075,9 @@ const practice=(()=>{
       markerEl.selectedOptions[0].text+' · '+(issue?'Rest is 50':Math.round(value??50)+' / 100')+' · Aim for a 30s hold');
     $('pzone').style.marginLeft=lo+'%';$('pzone').style.width=(hi-lo)+'%';
     $('zoneMark').hidden=value==null||!!issue;$('zoneMark').style.left=(value??50)+'%';
+    const quality=qualityLabel(run);
+    $('pquality').hidden=!quality;
+    text('pquality',quality ? quality+' · '+clock(run.measured)+' monitored' : '');
     text('ptotal',clock(clean));text('pin',clock(inside));text('pbest',clock(run?.best||0));
     text('pscore',clean?Math.round(100*inside/clean)+'% in range':'');
     $('pend').hidden=!current;
@@ -2946,6 +3141,7 @@ if (!gl) {
     refreshGame();
   }
   if(modes[mode].practice && query.has('demo')) practice.setDemo(true);
+  if(query.has('fit'))openFit('',query.get('fit')==='demo');
   if (query.has('bars')) { barsOn.checked = true; toggleBars(); }
   requestAnimationFrame(frame);
 }
