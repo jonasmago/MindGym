@@ -47,11 +47,24 @@
   body.twoGal #hr{right:0;color:hsl(150,80%,70%)}
   #hb{left:0;right:0;text-align:center;bottom:20vh;font-size:15px;font-weight:400;line-height:1.6;white-space:pre-line}
   #hb::first-line{font-size:24px;font-weight:600}
-  #cal{position:fixed;inset:0;display:none;place-items:center;text-align:center;background:rgba(5,6,10,.93);z-index:5}
-  #cal.on{display:grid}
-  #calMsg{font-size:34px;font-weight:600;margin-bottom:10px}
-  #calTrack{width:min(420px,70vw);height:6px;margin:22px auto 0;border-radius:3px;background:rgba(255,255,255,.15);overflow:hidden}
-  #calBar{display:block;height:100%;width:0;background:#e8e8f0}
+  #cal{position:fixed;inset:0;display:none;text-align:center;z-index:12;overflow:auto;background:radial-gradient(ellipse at center,#10213a,#060a15 56%,#03050b)}
+  #cal.on{display:block}
+  #calInner{min-height:max(100%,520px);position:relative}
+  #calIntro{position:absolute;bottom:calc(50% + 88px);width:100%;transition:opacity 1.2s}
+  #calMsg{font-size:clamp(22px,4vw,34px);font-weight:500;letter-spacing:-.03em}
+  #calHelp{color:#c1cde1;font-size:clamp(14px,2vw,18px);line-height:1.6;padding:8px 18px 0}
+  #cal.quiet #calIntro{opacity:0}
+  #calStar{position:absolute;left:50%;top:50%;translate:-50% -50%;width:136px;height:136px;overflow:visible}
+  #calStar path{filter:drop-shadow(0 0 7px #ffe7aa) drop-shadow(0 0 18px #ffeeaf)}
+  #calRing{stroke-dasharray:100;stroke-dashoffset:100;transition:stroke-dashoffset .15s linear}
+  #calStats{position:absolute;top:calc(50% + 96px);width:100%;color:#abbcd4;font-variant-numeric:tabular-nums}
+  #calRows{display:flex;flex-wrap:wrap;justify-content:center;gap:12px 28px;margin:16px auto;max-width:680px}
+  #calRows span{display:block;min-width:160px;border-bottom:2px solid #293852;padding-bottom:6px}
+  #calRows .issue{color:#ffcf95}
+  #calCancel{color:#93a4bf;font-size:13px}
+  #cal.done{opacity:0;transition:opacity 1.25s ease-in;pointer-events:none}
+  #cal.done #calStar{transform:scale(6);transition:transform 1.3s ease-in}
+  @media(prefers-reduced-motion:reduce){#cal.done #calStar{transform:none}}
   #panel{gap:7px 10px;font-size:13px}
   #panel button{padding:6px 11px}
   #panel #status{flex:1 0 auto!important;white-space:normal!important}
@@ -105,7 +118,7 @@
 <canvas id="c"></canvas>
 <canvas id="o" style="display:none"></canvas>
 <div class="hud" id="hl"></div><div class="hud" id="hr"></div><div class="hud" id="hc"></div><div class="hud" id="hb"></div>
-<div id="top" class="ui"><b>MIND GYM <small>1.11</small></b></div>
+<div id="top" class="ui"><b>MIND GYM <small>1.12</small></b></div>
 <div id="links" role="status" aria-live="polite" aria-atomic="true"></div>
 <div id="hint" class="ui"></div>
 <div id="panel" class="ui">
@@ -160,10 +173,17 @@
   <span class="tag" id="read" style="font-variant-numeric:tabular-nums;white-space:nowrap"></span>
 </div>
 <div id="bars"></div>
-<div id="cal"><div>
-  <div id="calMsg">Calibrating</div>
-  <div class="tag">Sit still and relax, eyes open, looking at the screen</div>
-  <div id="calTrack"><i id="calBar"></i></div>
+<div id="cal" role="dialog" aria-modal="true" aria-labelledby="calMsg"><div id="calInner">
+  <div id="calIntro"><div id="calMsg">Finding your baseline</div><div id="calHelp"></div></div>
+  <svg id="calStar" viewBox="0 0 136 136" aria-hidden="true">
+    <circle cx="68" cy="68" r="64" fill="none" stroke="#98b6dc22"/>
+    <circle id="calRing" cx="68" cy="68" r="64" fill="none" stroke="#97b5ce99" stroke-width="2" pathLength="100" transform="rotate(-90 68 68)"/>
+    <path fill="#fff2ca" d="M68 53Q69 67 81 68Q69 69 68 83Q67 69 55 68Q67 67 68 53"/>
+  </svg>
+  <div id="calStats">
+    <div id="calTime"></div><div id="calRows"></div>
+    <button id="calCancel">End calibration</button>
+  </div>
 </div></div>
 <script>
 // =====================================================================
@@ -173,14 +193,103 @@
 const S = { a: .5, b: .5, sync: .5 }, T = { a: .5, b: .5, sync: .5 };
 const $ = id => document.getElementById(id);
 const statusEl = $('status'), markerEl = $('marker'), simctl = $('simctl'), readEl = $('read');
-const calEl = $('cal'), calMsg = $('calMsg'), calBar = $('calBar'), calBtn = $('calBtn'), calReset = $('calReset');
+const calEl = $('cal'), calMsg = $('calMsg'), calBtn = $('calBtn'), calReset = $('calReset');
 const CAL_SECONDS = 30;
 let live = false, sock = null, simSliders = [], couplingEl = null, autoEl = null;
 const send = o => { if (sock && sock.readyState === 1) sock.send(JSON.stringify(o)); };
 const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : .5;
-calBtn.onclick = () => send({ type: 'calibrate', seconds: CAL_SECONDS });
-calReset.onclick = () => send({ type: 'calibrate_reset' });
-
+let eyes='open', showingCal=false, fadeTimer, lastIssue=false;
+try { if (sessionStorage.getItem('eyes')==='closed') eyes='closed'; } catch {}
+const eyeLabel=e=>e==='closed'?'Eyes closed':'Eyes open';
+function selectEyes(e) {
+  eyes=e;
+  try { sessionStorage.setItem('eyes',e); } catch {}
+}
+function bell(success=true) {
+  if (!actx || actx.state!=='running') return;
+  for (const [i,hz] of (success?[523.25,784]:[330,247]).entries()) {
+    const o=actx.createOscillator(), gain=actx.createGain(), t=actx.currentTime+i*.24;
+    o.frequency.value=hz;
+    gain.gain.setValueAtTime(0,t);
+    gain.gain.linearRampToValueAtTime(.11,t+.025);
+    gain.gain.exponentialRampToValueAtTime(.0001,t+1.65);
+    o.connect(gain).connect(actx.destination); o.start(t); o.stop(t+1.7);
+  }
+}
+calBtn.onclick=()=> {
+  const items=['open','closed'].map(e=>({
+    label:eyeLabel(e), on:eyes===e,
+    help:e==='open'?'Rest your gaze on a star. Use for visual games.':'Close your eyes until the bell. Use for audio meditation.',
+    pick:async()=>{
+      try { actx=actx || new AudioContext(); await actx.resume(); }
+      catch { if (e==='closed') { alert('Enable audio to hear the completion bell.'); return; } }
+      selectEyes(e);
+      send({type:'calibrate',eyes,seconds:CAL_SECONDS,names:players.map(p=>p.name)});
+    }
+  }));
+  const other=eyes==='open'?'closed':'open';
+  if (players.length && players.every(p=>other==='closed'?p.closedCalibrated:p.openCalibrated))
+    items.push({label:'Use saved · '+eyeLabel(other),help:'Switch baselines without measuring again.',pick:()=>selectEyes(other)});
+  openMenu(calBtn,items,menu=>{
+    const note=document.createElement('div');note.className='guide';
+    note.textContent='5 seconds to settle, then 30 seconds of clean signal. A soft bell marks the end. Two falling notes mean check the screen.';
+    menu.prepend(note);
+  });
+};
+calReset.onclick=()=>send({type:'calibrate_reset',eyes,names:players.map(p=>p.name)});
+$('calCancel').onclick=()=> {
+  if (calibrating && live && performance.now()-heartbeat<3000) send({type:'calibrate_cancel'});
+  else calEl.className='';
+};
+function renderCalibration(cal) {
+  if (!cal.active) {
+    if (!showingCal) return;
+    showingCal=false; lastIssue=false;
+    $('calRows').replaceChildren();
+    if (cal.result==='done') {
+      bell();
+      $('calTime').textContent='Ready';
+      $('calRing').style.strokeDashoffset=0;
+      calEl.className='on quiet done';
+      fadeTimer=setTimeout(()=>calEl.className='',1350);
+    } else if (cal.result==='timeout') {
+      bell(false);
+      calEl.className='on';
+      calMsg.textContent='Check headset contact';
+      $('calHelp').textContent='Completed baselines are saved. Unfinished readings were discarded.';
+      $('calTime').textContent='';
+      $('calCancel').textContent='Close';
+    } else calEl.className='';
+    return;
+  }
+  if (!showingCal) {
+    clearTimeout(fadeTimer); closeMenu();
+    showingCal=true; calEl.className='on';
+    $('calCancel').textContent='End calibration';
+    $('calCancel').focus();
+  }
+  const closed=cal.eyes==='closed', settling=cal.settle>0;
+  const tracks=cal.tracks||[];
+  const issue=tracks.some(p=>p.state==='fit'||p.state==='offline');
+  if (closed && issue && !lastIssue && !settling) bell(false);
+  lastIssue=issue && !settling;
+  calEl.classList.toggle('quiet',!settling && !issue);
+  calMsg.textContent=issue?'Check headset contact':'Finding your baseline';
+  $('calHelp').textContent=issue?'Adjust the headset below. Clean readings are safe.':
+    closed?'Relax your shoulders and close your eyes until the bell. Breathe naturally.':
+    'Let your shoulders drop. Rest your gaze on the star. Blink naturally.';
+  $('calTime').textContent=settling?'Settle in · '+Math.ceil(cal.settle)+' s':
+    eyeLabel(cal.eyes)+' · '+Math.ceil(cal.remaining)+' s remaining';
+  $('calRing').style.strokeDashoffset=100*cal.remaining/cal.seconds;
+  $('calRows').replaceChildren(...tracks.map(p=>{
+    const row=document.createElement('span');
+    const status={fit:'Check fit',offline:'Reconnect',ready:'Ready'}[p.state];
+    row.textContent=deviceLabel(p.name)+' · '+(status||Math.floor(p.clean)+' / '+cal.seconds+' s');
+    row.classList.toggle('issue',!!status && p.state!=='ready');
+    row.style.background='linear-gradient(#8cbac9,#8cbac9) left bottom / '+(100*p.clean/cal.seconds)+'% 2px no-repeat';
+    return row;
+  }));
+}
 // ---- Metric bars: every marker's 0..1 level per headset, for understanding the visuals ----
 const barsEl = $('bars'), barsOn = $('barsOn');
 const METRICS = [['delta', 'Delta'], ['theta', 'Theta'], ['alpha', 'Alpha'], ['beta', 'Beta'], ['gamma', 'Gamma'], ['lzc', 'LZC']];
@@ -579,6 +688,13 @@ function buildSim(sim) {
 }
 function onData(d) {
   const m = markerEl.value;
+  for (const p of d.players) {
+    p.openCalibrated=p.calibrated;
+    if (eyes==='closed' && p.closedLevels) {
+      p.levels=p.closedLevels;
+      p.calibrated=p.closedCalibrated;
+    }
+  }
   const real = d.players.filter(p => !/-SIM(?:-|$)/i.test(p.name));
   availablePlayers = real.length && simMode === 'off' ? real : d.players;
   for (const reading of Object.values(batteries)) reading.fresh = false;
@@ -658,19 +774,18 @@ function onData(d) {
   const choices=solo ? names : availablePlayers.map(p=>p.name);
   if (choices.join('|') !== rawState.names.join('|')) { rawState.names = choices; if (modes.length) updateControls(); }
   const cal = d.calibration, nCal = ps.filter(p => p.calibrated).length;
-  calEl.classList.toggle('on', cal.active);
-  if (cal.active) {
-    calMsg.textContent = `Calibrating · ${Math.ceil(cal.remaining)} s`;
-    calBar.style.width = 100 * (1 - cal.remaining / cal.seconds) + '%';
-  }
+  renderCalibration(cal);
+  calBtn.disabled=!ps.length || simMode!=='off';
+  calBtn.title=ps.length ? 'Measure '+ps.map(p=>deviceLabel(p.name)).join(', ') : 'Connect a headset to calibrate';
   if (!waiting && simMode==='off' && nCal) statusEl.textContent += nCal === ps.length ? ' · calibrated' : ` · ${nCal}/${ps.length} calibrated`;
   const dead = ps.filter(p => !p.ready).map(p => p.name);
   if (!waiting && simMode==='off' && dead.length) statusEl.textContent += ` · no signal: ${dead.map(shortName).join(', ')}`;
   const stale = (d.stale || []).filter(n => simMode==='off' && intent.names.includes(n));
   if (stale.length) statusEl.textContent += ` · not answering: ${stale.map(shortName).join(', ')}`;
   statusEl.title = statusEl.textContent;
-  calBtn.textContent = nCal ? 'Recalibrate' : 'Calibrate';
-  calReset.hidden = !nCal || simMode==='demo';
+  calBtn.textContent = (nCal ? 'Recalibrate' : 'Calibrate')+' · '+eyeLabel(eyes)+' ▾';
+  calReset.title='Clear '+eyeLabel(eyes)+' for active headsets';
+  calReset.hidden = !nCal || simMode!=='off';
   if (d.sim) {
     if (simSliders.length !== d.sim.alpha.length) buildSim(d.sim);
     if (d.sim.auto) { simSliders.forEach((s, i) => s.value = d.sim.alpha[i]); couplingEl.value = d.sim.coupling; }
@@ -711,6 +826,13 @@ setInterval(() => {
   const now = performance.now();
   if (now - heartbeat >= 3000 && location.protocol !== 'file:') {
     statusEl.textContent = 'Hub not responding';
+    if (showingCal) {
+      if (!lastIssue) bell(false);
+      lastIssue=true;
+      calEl.classList.remove('quiet');
+      calMsg.textContent='Waiting for the hub';
+      $('calHelp').textContent='Reconnecting to check calibration progress.';
+    }
     if (now - attempt >= 3000 && sock?.readyState !== WebSocket.CLOSED) reconnect();
   }
   showConnections();
@@ -985,7 +1107,7 @@ function updateSound() {
   if (!snd.n || now < snd.next) return;
   snd.next = now + 50;
   const t = actx.currentTime, set = (param, v, tc = .12) => param.setTargetAtTime(v, t, tc);
-  const playing = snd.on && !document.hidden && (!m.overlay || m.coop) && !missingSignal() &&
+  const playing = snd.on && !calibrating && !document.hidden && (!m.overlay || m.coop) && !missingSignal() &&
     (simMode !== 'off' || (!calibrating && !(m.tug && tugPause) && !(m.pair && syncPause())));
   const {out,a,b,orb} = snd.n;
   set(out.gain, playing ? volume : 0, .035);
@@ -1274,7 +1396,7 @@ function syncGameURL() {
   if (url.href!==location.href) history.replaceState(null,'',url);
 }
 function refreshGame() {
-  calBtn.hidden=simMode==='demo';
+  calBtn.hidden=simMode!=='off';
   if (calBtn.hidden) calReset.hidden=true;
   const demo = simMode === 'demo';
   $('versions').hidden=!modes[mode]?.coop;
@@ -2381,6 +2503,7 @@ function place(e) {
 addEventListener('mousemove', place);
 addEventListener('fullscreenchange', () => { lastY = innerHeight / 2; place(); });
 addEventListener('keydown', e => {
+  if (calEl.classList.contains('on')) return;
   if (e.key === 'Escape') closeMenu();
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
   if (e.key === 'f') fullscreen();
@@ -2396,7 +2519,7 @@ function frame(now) {
   updateSignal(t);
   U.PA += dt * (.3 + 1.6 * (1 - S.a)); galPB += dt * (.3 + 1.6 * (1 - S.b));
   const m = modes[mode];
-  if (m.step) m.step(dt);
+  if (!calibrating && m.step) m.step(dt);
   updateSound();
   if (m.overlay) m.overlay(); else if (W > 0 && H > 0) m.custom ? m.custom(t) : draw(m, t);
   requestAnimationFrame(frame);

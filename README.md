@@ -118,9 +118,8 @@ the metric bars.
 Bottom panel:
 
 - **Marker**: alpha, theta, beta, delta or gamma power, or complexity (LZC).
-- **Calibrate**: a 30-second resting baseline. Each headset is then scored
-  against its own baseline (resting level = 0.5), which is what makes different
-  devices and different people comparable. Do this before Tug of war.
+- **Calibrate**: choose Eyes open or Eyes closed to match how you will play.
+  Each player gets a separate resting level of 0.5. Calibrate before Tug of war.
 - **Simulate**: run without hardware.
 - **Metric bars**: every marker's current level, for understanding the visuals.
 
@@ -333,3 +332,27 @@ they disconnect. Select **Save headset details** and reload to verify.
 Settings apply to the current browser profile and site address. Mind Gym
 keys them by the full stream name. The four-character suffix is a display
 shortcut and can repeat. Check the full identifier in the editor.
+
+
+### Calibrating for visual or audio play (1.12)
+
+Check the active headsets in Players. Use Together for a pair and wait for
+both streams. Choose **Calibrate → Eyes open** for visual play or **Eyes
+closed** for audio meditation. The five-second settling period does not
+count toward the measurement. Rest your gaze on the stationary star or
+close your eyes. The instructions fade as recording begins.
+
+Each selected headset needs 30 seconds of usable EEG. The hub counts fresh
+stream timestamps, skips invalid windows and uses the median marker score.
+Contact checks cannot catch every movement. Recalibrate if you move the band.
+A dropout pauses only that headset. Completed players keep their baselines
+if you end early or the extra 90 seconds expire. Two falling notes in
+eyes-closed mode mean check the screen. A rising bell signals completion,
+including when game sound is off. Check speaker volume before starting.
+
+The tab remembers the eye condition. Use **Recalibrate → Use saved** to
+switch when the other baseline exists for every active player. Clear calibration
+affects the chosen condition for active headsets. The local launcher keeps both
+sets through child restarts. A standalone hub stores them in memory.
+Existing baselines count as eyes open. Run `python -m unittest` to check
+independent progress, rejected data, timeouts and recovery.

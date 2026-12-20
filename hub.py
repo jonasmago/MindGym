@@ -240,15 +240,15 @@ class Headset:
                 "sd": np.round(sd, 1).tolist(), "railed": railed.tolist(),
                 "good": (~railed & (sd > MIN_SD) & (sd < MAX_SD)).tolist()}
 
-    def levels(self, raw):
+    def levels(self, raw, baseline):
         """Markers -> 0..1. Calibrated: change from the person's own rest (0.5).
         Otherwise the raw value in a fixed range."""
         if not raw:
             return {k: 0.5 for k in RANGES}  # "ready" is False then, and the games leave this headset out
         out = {}
         for k, (lo, hi) in RANGES.items():
-            if self.cal and k in self.cal:
-                rest, span = self.cal[k]
+            if baseline and k in baseline:
+                rest, span = baseline[k]
                 out[k] = level(self.score_smooth[k], rest - span, rest + span)
             else:
                 out[k] = level(raw[k], lo, hi)
@@ -372,7 +372,9 @@ class Hub:
         self.power_inlets = {}
         self.power = {}  # EEG stream name -> (last valid percent, receipt time)
         self.clients = set()
-        self.calib = None      # running calibration: {"end", "seconds", "samples"}
+        self.calib = None
+        self.cal_result = {}
+        self.closed_cal = {}
         self.pairs = []        # latest synchrony for every pair of headsets
         self.saved_cal = {}    # calibration of headsets that dropped out, for when they return
         self.next_sample = 0.0 # when to take the next sample for "rising and falling together"
@@ -392,6 +394,7 @@ class Hub:
         if self.checkpoint and self.checkpoint.exists():
             state = json.loads(self.checkpoint.read_text())
             self.saved_cal = state["cal"]
+            self.closed_cal = state.get("closed", {})
             self.power = state["power"]
         if self.checkpoint:
             # Recover the launcher's recent readings even before a band reconnects.
@@ -405,7 +408,7 @@ class Hub:
         if not self.checkpoint:
             return
         cal = {**self.saved_cal, **{k: h.cal for k, h in self.headsets.items() if h.cal}}
-        state = json.dumps({"cal": cal, "power": self.power}, sort_keys=True)
+        state = json.dumps({"cal": cal, "closed": self.closed_cal, "power": self.power}, sort_keys=True)
         if self.last_state != state:
             try:
                 temp = self.checkpoint.with_suffix(".tmp")
@@ -426,28 +429,79 @@ class Hub:
             self.fake.stop()
             self.fake = None
 
-    def start_calibration(self, seconds):
-        seconds = min(max(float(seconds), 5.0), 300.0)
-        self.calib = {"end": time.time() + seconds, "seconds": seconds, "samples": {}}
+    def start_calibration(self, seconds, eyes="open", names=None):
+        if self.calib or eyes not in ("open", "closed"):
+            return
+        tracks = {key: {"name": h.name, "clean": 0., "rows": [], "last": None}
+                  for key, h in self.headsets.items() if names is None or h.name in names}
+        if not tracks:
+            return
+        now = time.monotonic()
+        self.calib = {"eyes": eyes, "seconds": min(max(float(seconds), 5.), 300.),
+                      "start": now + 5, "tracks": tracks}
+        self.cal_result = {}
 
-    def finish_calibration(self):
-        c, self.calib = self.calib, None
-        for key, rows in c["samples"].items():
+    def calibration_state(self):
+        c = self.calib
+        if not c:
+            return {"active": False, "remaining": 0, "seconds": 0, **self.cal_result}
+        now = time.monotonic()
+        duration = c["seconds"]
+        settle = max(0., c["start"] - now)
+        progress = []
+        for key, track in c["tracks"].items():
             h = self.headsets.get(key)
-            if h is None or len(rows) < 20:
-                continue
-            h.cal = {}
-            for k, (lo, hi) in RANGES.items():
-                vals = np.array([r[k] for r in rows])
-                span = CAL_SPAN if k in BANDS else max(2.5 * float(vals.std()), (hi - lo) / 4)
-                h.cal[k] = (float(vals.mean()), span)
-            print(f"calibrated {h.name}")
+            state = "settling"
+            if track["clean"] >= duration:
+                state = "ready"
+            elif not h or time.time() - h.last_seen > .5:
+                state = "offline"
+                track["last"] = None
+            elif not h.score_now or not all(math.isfinite(v) for v in h.score_now.values()):
+                state = "fit"
+                track["last"] = None
+            elif not settle:
+                # Count fresh EEG time only, never repeated reads of the same buffer.
+                stamp = float(h.ts[-1])
+                last = track["last"]
+                track["last"] = stamp
+                state = "recording"
+                if last is not None and 0 < stamp-last <= .5:
+                    track["rows"].append(h.score_now)
+                    track["clean"] = min(duration, track["clean"] + stamp-last)
+                if track["clean"] >= duration:
+                    baseline = {}
+                    for k, (lo, hi) in RANGES.items():
+                        vals = np.array([row[k] for row in track["rows"]])
+                        rest = float(np.median(vals))
+                        mad = float(np.median(np.abs(vals-rest)))
+                        span = CAL_SPAN if k in BANDS else max(2.5 * 1.4826 * mad, (hi-lo)/4)
+                        baseline[k] = (rest, span)
+                    if c["eyes"] == "closed":
+                        self.closed_cal[key] = baseline
+                    else:
+                        h.cal = baseline
+                    state = "ready"
+            progress.append({"name": track["name"], "clean": track["clean"], "state": state})
+        remaining = duration - min(p["clean"] for p in progress)
+        if remaining <= 0 or now > c["start"] + duration + 90:
+            self.cal_result = {"result": "done" if remaining <= 0 else "timeout", "eyes": c["eyes"]}
+            self.calib = None
+            return self.calibration_state()
+        return {"active": True, "seconds": duration, "remaining": remaining,
+                "settle": settle, "eyes": c["eyes"], "tracks": progress}
 
-    def reset_calibration(self):
-        self.calib = None
-        self.saved_cal = {}
-        for h in self.headsets.values():
-            h.cal = None
+    def reset_calibration(self, eyes="open", names=None):
+        if self.calib:
+            return
+        for key, h in self.headsets.items():
+            if names is not None and h.name not in names:
+                continue
+            if eyes == "closed":
+                self.closed_cal.pop(key, None)
+            else:
+                h.cal = None
+                self.saved_cal.pop(key, None)
 
     async def discover(self):
         loop = asyncio.get_running_loop()
@@ -546,10 +600,10 @@ class Hub:
                     self.look_now.set()
         ordered = sorted(self.headsets.values(), key=lambda h: h.name)
         players = []
-        for h in ordered:
-            raw = h.markers()
-            if raw and self.calib:
-                self.calib["samples"].setdefault(h.key, []).append(h.score_now)
+        readings = [(h, h.markers()) for h in ordered]
+        cal_state = self.calibration_state()
+        for h, raw in readings:
+            closed = self.closed_cal.get(h.key)
             players.append({
                 "name": h.name, "mapped": bool(h.layout),
                 "ready": raw is not None,
@@ -558,18 +612,14 @@ class Hub:
                 "sensors": dict(zip(h.layout.names, h.ok.tolist())) if h.layout and h.ok is not None else {},
                 "check": h.check(),
                 "raw": raw or {},
-                "levels": h.levels(raw),
+                "levels": h.levels(raw, h.cal),
+                "closedLevels": h.levels(raw, closed), "closedCalibrated": bool(closed),
             })
         if now >= self.next_sample:
             self.next_sample = now + COMOVE_STEP
             for h in ordered:
                 h.history.append(h.score_now)
             self.pairs = self.synchrony(ordered)
-        cal_state = {"active": False, "remaining": 0.0, "seconds": 0.0}
-        if self.calib:
-            cal_state = {"active": True, "remaining": max(self.calib["end"] - now, 0.0), "seconds": self.calib["seconds"]}
-            if now >= self.calib["end"]:
-                self.finish_calibration()
         self.ticks += 1
         if self.ticks % 5 == 0:  # twice a second, once per distinct choice among the open pages
             mapped = [h for h in ordered if h.layout]
@@ -625,7 +675,10 @@ class Hub:
                     continue
                 d = json.loads(msg.data)
                 if d.get("type") == "calibrate":
-                    self.start_calibration(d.get("seconds", 30))
+                    self.start_calibration(d.get("seconds", 30), d.get("eyes", "open"), d.get("names"))
+                elif d.get("type") == "calibrate_cancel":
+                    self.calib = None
+                    self.cal_result = {"result": "cancelled"}
                 elif d.get("type") == "conn":
                     cur = dict(zip(("band", "power_band", "measure"), self.conn_opts.get(ws, CONN_DEFAULT)))
                     for key, allowed in (("band", BANDS), ("power_band", BANDS), ("measure", ("plv", "lag"))):
@@ -658,7 +711,7 @@ class Hub:
                     path.write_text(json.dumps(record, indent=2))
                     print(f"saved {path.name}")
                 elif d.get("type") == "calibrate_reset":
-                    self.reset_calibration()
+                    self.reset_calibration(d.get("eyes", "open"), d.get("names"))
                 elif d.get("type") == "sim" and self.sim:
                     self.sim.auto = bool(d.get("auto", False))
                     if not self.sim.auto:
