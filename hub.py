@@ -485,7 +485,8 @@ class Hub:
             progress.append({"name": track["name"], "clean": track["clean"], "state": state})
         remaining = duration - min(p["clean"] for p in progress)
         if remaining <= 0 or now > c["start"] + duration + 90:
-            self.cal_result = {"result": "done" if remaining <= 0 else "timeout", "eyes": c["eyes"]}
+            self.cal_result = {"result": "done" if remaining <= 0 else "timeout", "eyes": c["eyes"],
+                               "completed": [p["name"] for p in progress if p["state"] == "ready"]}
             self.calib = None
             return self.calibration_state()
         return {"active": True, "seconds": duration, "remaining": remaining,
@@ -606,6 +607,7 @@ class Hub:
             closed = self.closed_cal.get(h.key)
             players.append({
                 "name": h.name, "mapped": bool(h.layout),
+                "sampleTime": h.last_seen, "fresh": now - h.last_seen <= .5,
                 "ready": raw is not None,
                 "calibrated": h.cal is not None,
                 "good": h.good, "channels": len(h.cols), "fs": h.fs, "fallback": h.fallback,

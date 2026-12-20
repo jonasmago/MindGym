@@ -112,13 +112,93 @@
   #versions{display:flex;gap:2px;border:1px solid #ffffff38;border-radius:24px;padding:2px}
   #versions button{border:0;padding:5px 10px}
   body.coop #panel{gap:8px}
+  body.practicing{background:radial-gradient(ellipse at 30% 46%,#132f37,#08131e 48%,#050910)}
+  body.practicing #c,body.practicing #o,body.practicing #read,body.practicing #bars,body.practicing #barsBtn,
+  body.practicing #simBtn,body.practicing #m2wrap,body.practicing #tugSound{display:none!important}
+  body.practicing #panel,body.practicing #top{opacity:1;pointer-events:auto}
+  body.practicing{cursor:auto}
+  #practice{position:fixed;inset:var(--belowNav,100px) 0 var(--abovePanel,85px);overflow:auto;color:#eff9f4}
+  #practice [hidden]{display:none!important}
+  .garden{max-width:1190px;margin:auto;padding:10px 4vw;display:grid;grid-template-columns:minmax(0,1.62fr) minmax(330px,1fr);gap:3vw;align-items:center;min-height:calc(100% - 24px)}
+  #gardenArt{position:static;display:block;width:100%;height:clamp(260px,47vh,540px);touch-action:auto}
+  .canopy{text-align:center;min-width:0}
+  .canopy h1{font:400 clamp(28px,3.4vw,48px)/1.14 Georgia,serif;margin:8px 0}
+  #practice small,.eyebrow{font:600 11px/1.45 system-ui;letter-spacing:.13em;text-transform:uppercase;color:#98bbba}
+  #practice p{color:#adbecb;line-height:1.55;margin:7px 0 14px}
+  #practice button:hover:not(:disabled){border-color:#a9e8ca}
+  #practice button:disabled{cursor:default;opacity:.48}
+  #practice .mint{background:#b2f4d0;color:#0b291d;font-weight:650;border:none;padding:10px 20px}
+  #practice select,#practice input{color:inherit;background:#0b1a25;border:1px solid #ffffff38;font:inherit;max-width:100%;border-radius:10px;padding:7px 10px}
+  #practice .rowline{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  #practice .card{padding:clamp(14px,2vw,28px);border-radius:24px;border:1px solid #9cd3ce30;background:#0b1722ec}
+  #practice .card h2{margin:12px 0 4px;font-size:23px;letter-spacing:-.02em}
+  #practice .metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin:19px 0;font-variant-numeric:tabular-nums}
+  #practice .metrics b{display:block;font-size:clamp(17px,1.65vw,24px);margin-top:4px;font-weight:500}
+  #practice .divider{border:0;border-top:1px solid #ffffff20;margin:20px 0}
+  .track13{height:6px;background:#263945;border-radius:6px;position:relative;margin:14px auto}
+  .track13 i{display:block;height:100%;background:#85debc;border-radius:6px}
+  #zoneMark{position:absolute;width:12px;height:12px;top:-3px;background:white;border-radius:100%;transform:translateX(-50%);box-shadow:0 0 12px #fff}
+  #practice .muted{color:#9eb4bd;font-size:13px}
+  #practice .good{color:#a9f2c9}
+  #practice .warm{color:#ffce90}
+  .goal13{max-width:465px;margin:auto}
+  #practice dialog{width:min(480px,83vw);max-height:75vh;overflow:auto;color:#e7f2f4;background:#0d1a27}
+  #practice dialog::backdrop{background:#03080eca;backdrop-filter:blur(7px)}
+  #practice #stim{display:block;width:100%;height:200px;border-radius:16px;font-size:88px;color:#ffdf9c}
+  #journalItems>div{padding:12px 0;border-top:1px solid #ffffff22;line-height:1.65}
+  #practice .tabs{display:inline-flex;padding:3px;border:1px solid #ffffff24;border-radius:30px}
+  #practice .tabs button{border:none;font-size:13px}
+  @media(max-width:840px){.garden{grid-template-columns:1fr;max-width:550px}#gardenArt{height:280px}}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <canvas id="o" style="display:none"></canvas>
 <div class="hud" id="hl"></div><div class="hud" id="hr"></div><div class="hud" id="hc"></div><div class="hud" id="hb"></div>
-<div id="top" class="ui"><b>MIND GYM <small>1.12</small></b></div>
+<section id="practice" hidden>
+ <div class="garden">
+  <div class="canopy">
+   <div class="tabs"><button id="ptree">Tree of Life</button><button id="psky">Big Dipper</button></div>
+   <h1 id="ptitle">Your practice tree</h1>
+   <div class="eyebrow" id="pdays"></div>
+   <canvas id="gardenArt" width="1200" height="840" aria-label="Cumulative practice growth"></canvas>
+   <div class="goal13">
+    <div class="rowline"><b id="pgoal"></b><span id="pcredit"></span></div>
+    <div class="track13"><i id="pfill"></i></div>
+    <div class="muted">Every second in range counts. Take as many days as you like.</div>
+   </div>
+  </div>
+  <div class="card">
+   <div class="rowline"><select id="puser" aria-label="Practice profile"></select><button id="pjournal">History</button><button id="ptry">Demo</button></div>
+   <p class="muted" id="pprivacy"></p>
+   <div class="rowline"><small>Solo practice</small><select id="ptarget" aria-label="Target relative to calibrated baseline"><option value="steady">Near rest · 40–60</option><option value="high">Above rest · 60–100</option><option value="low">Below rest · 0–40</option></select></div>
+   <h2 id="pcue"></h2>
+   <div id="pinstruction" class="muted"></div>
+   <div class="track13"><i id="pzone"></i><b id="zoneMark"></b></div>
+   <div class="metrics"><div><small>Clean time</small><b id="ptotal"></b></div><div><small>In range</small><b id="pin"></b></div><div><small>Best hold</small><b id="pbest"></b></div></div>
+   <div class="rowline"><button class="mint" id="pstart">Start session</button><button id="pend" hidden>Finish</button><span id="pscore" class="muted"></span></div>
+   <hr class="divider">
+   <small>Work check · No headset needed</small>
+   <h2 id="pwork" aria-live="polite">Keep going or pause?</h2>
+   <p id="pwhy">Try a 30-second attention task. EEG levels alone can’t tell you how well you’re working.</p>
+   <div class="rowline"><button id="pcheck">Check attention</button><button id="pbreak">5 min break</button></div>
+   <p id="pwarn" role="alert" class="warm"></p>
+  </div>
+ </div>
+ <dialog class="card" id="pmodal">
+  <div class="rowline"><small id="pheading"></small><button id="pclose">Close</button></div>
+  <div id="journalItems" hidden></div>
+  <form id="newPerson" hidden><h2>Create a local profile</h2><p>Anyone using this browser can see these summaries. Choose Guest to leave no history.</p><input id="personName" placeholder="First name or nickname" aria-label="Profile name" maxlength="24" required><button class="mint">Create</button></form>
+  <div id="attention" hidden>
+   <h2 id="atrial">Star or ring?</h2>
+   <p>Tap the star or press Space each time you see a star. Let the rings pass. Keep this tab visible.</p>
+   <button id="stim" aria-label="Respond to star" disabled>✦</button>
+   <p id="atestmsg">15 shapes in 30 seconds. This is a quick check, not a diagnosis.</p>
+   <button class="mint" id="abegin">Begin check</button>
+  </div>
+ </dialog>
+</section>
+<div id="top" class="ui"><b>MIND GYM <small>1.13</small></b></div>
 <div id="links" role="status" aria-live="polite" aria-atomic="true"></div>
 <div id="hint" class="ui"></div>
 <div id="panel" class="ui">
@@ -224,6 +304,7 @@ calBtn.onclick=()=> {
       try { actx=actx || new AudioContext(); await actx.resume(); }
       catch { if (e==='closed') { alert('Enable audio to hear the completion bell.'); return; } }
       selectEyes(e);
+      practice.expectCalibration();
       send({type:'calibrate',eyes,seconds:CAL_SECONDS,names:players.map(p=>p.name)});
     }
   }));
@@ -354,6 +435,7 @@ function newSession() {
 }
 let session=newSession(), intent={names:[],waiting:false};
 function choosePlayer(name, pair=false) {
+  if(modes[mode]?.practice)practice.finish();
   soloName=name;
   requirePair=pair;
   session=newSession();
@@ -369,10 +451,14 @@ function choosePlayer(name, pair=false) {
 function deviceLabel(name) {
   return [shortName(name),bandDetails(name).color].filter(Boolean).join(' · ');
 }
-function oneView(m) { return m.raw || m.test || m.brain; }
+function oneView(m) { return m.practice || m.raw || m.test || m.brain; }
 function planSession(all,m,now) {
   const names=all.map(p=>p.name);
   if (simMode!=='off') return {names};
+  if (m.practice) {
+    const focus=practice.pinned || soloName || all.find(p=>p.ready)?.name || names[0];
+    return {names:focus?[focus]:[],focus};
+  }
   if (soloName) return {names:[soloName], focus:soloName};
   if (oneView(m)) {
     const focus=(m.raw ? rawState.headset : m.test ? chk.name : all.find(p=>p.mapped!==false)?.name) || names[0];
@@ -774,6 +860,7 @@ function onData(d) {
   const choices=solo ? names : availablePlayers.map(p=>p.name);
   if (choices.join('|') !== rawState.names.join('|')) { rawState.names = choices; if (modes.length) updateControls(); }
   const cal = d.calibration, nCal = ps.filter(p => p.calibrated).length;
+  practice.packet(cal);
   renderCalibration(cal);
   calBtn.disabled=!ps.length || simMode!=='off';
   calBtn.title=ps.length ? 'Measure '+ps.map(p=>deviceLabel(p.name)).join(', ') : 'Connect a headset to calibrate';
@@ -862,7 +949,7 @@ function updateSignal(t) {
   if (simMode==='demo') {
     T.a=.62+.24*Math.sin(t*1.32);
     T.b=.63+.23*Math.sin(t*1.32+1.2*Math.cos(t*.45));
-    if (second) variantDemo(t);
+    if (second && modes[mode].coop) variantDemo(t);
     T.sync=Math.max(0,2*Math.min(T.a,T.b)-1);
   } else if (simMode === 'cursor') {
     T.a = pointer[0]; T.b = pointer[1]; T.sync = (pointer[0] + pointer[1]) / 2;
@@ -1714,6 +1801,7 @@ function setup() {
       hint: 'Plain readout from one headset, no calibration needed. With several, pick one with the Headset button. Close your eyes for 10 seconds, or clench your teeth, and watch the numbers.' },
     { name: 'Kaleidoscope', ...full(FS_KALEIDO),
       hint: 'Team A smooths the pattern, Team B zooms and adds rings, being above rest together shifts the colour.' },
+    { name: 'Practice', practice:true, overlay:()=>practice.display(), hint:'Grow your own tree or night sky across sessions. Check your attention in 30 seconds, even without a headset.' },
     { name: 'Co-op', pair: true, coop: true, step: stepCoop, overlay: drawCoop,
       hint: 'Choose a game below. Try Demo without headsets or calibrate to play together. Sound gives eyes-closed feedback.' },
   ];
@@ -2415,7 +2503,8 @@ function hintFor(mm) {
     : mm.solo || (mm.brain ? mm.hint : 'Single player. ' + mm.hint.replace(/Team A/g, 'Your marker').replace(/Team B/g, 'Your second marker').replace(/being above rest together/g, 'a high marker'));
 }
 function setMode(i) {
-  if (!modes[i].coop && simMode==="demo") setSimMode("off");
+  if (i!==mode && simMode==='demo' && (!modes[i].coop || modes[mode]?.practice)) setSimMode('off');
+  practice.enter(!!modes[i].practice);
   mode = i;
   if (modes[i].coop || location.hash==="#co-op") syncGameURL();
   document.title = modes[i].name + ' — Mind Gym';
@@ -2503,7 +2592,7 @@ function place(e) {
 addEventListener('mousemove', place);
 addEventListener('fullscreenchange', () => { lastY = innerHeight / 2; place(); });
 addEventListener('keydown', e => {
-  if (calEl.classList.contains('on')) return;
+  if (calEl.classList.contains('on') || $('pmodal').open) return;
   if (e.key === 'Escape') closeMenu();
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
   if (e.key === 'f') fullscreen();
@@ -2511,6 +2600,420 @@ addEventListener('keydown', e => {
   const n = +e.key;
   if (n >= 1 && n <= modes.length) setMode(n - 1);
 });
+
+// Solo practice. Only summaries leave the live signal loop, and only for a local profile.
+const practice=(()=>{
+  const root=$('practice'), dialog=$('pmodal'), prefix='practice.v1.', guest='guest';
+  const text=(id,v)=>{if ($(id).textContent!==String(v)) $(id).textContent=v;};
+  const clock=s=>s>=3600?Math.floor(s/3600)+'h '+Math.floor(s%3600/60)+'m':
+    Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+  const day=()=>new Date().toLocaleDateString('sv-SE');
+  const uid=()=>Date.now()+'-'+Math.random().toString(36).slice(2);
+  const zones={steady:[40,60],high:[60,100],low:[0,40]};
+  const targets={steady:'Near rest',high:'Above rest',low:'Below rest'};
+  // A guest calibration is valid only for this visit.
+  let guestVisit=uid(), pendingOwner=null;
+  // Every tab sees the same hub broadcast. Only the initiating tab assigns a profile.
+  function expectCalibration(){pendingOwner=active ? baselineUser() : 'me';}
+  const baselineUser=()=>user===guest ? guestVisit : user;
+  addEventListener('storage',e=>{
+    if(e.key===prefix+'owners')owner=read('owners',{});
+  });
+  let user='me', people={me:'Me'}, records=[], current=null, summary=null, paused=false;
+  let lastStamp=null, priorIn=false, hold=0, value=null, sky=false, demo=false, demoAt=0;
+  let breakUntil=0, trial=null, lastDraw=0, owner={}, sessionDays=new Set(), earned=0;
+  let active=false, checkPrompt=false, lastWrite=0;
+  function warn(){text('pwarn','Local storage unavailable. Keep this tab open.');}
+  function read(key, fallback) {
+    try {return JSON.parse(localStorage.getItem(prefix+key))??fallback;} catch {warn();return fallback;}
+  }
+  function save(key,data) {
+    try {localStorage.setItem(prefix+key,JSON.stringify(data));} catch {warn();}
+  }
+  function profiles() {
+    const sel=$('puser');
+    sel.replaceChildren(...Object.entries({...people,guest:'Guest · unsaved',add:'+ New profile'}).map(([id,name])=>new Option(name,id)));
+    sel.value=user;
+  }
+  function load() {
+    records=[]; earned=0; sessionDays=new Set();
+    if (user===guest) return;
+    try {
+      for (const key of Object.keys(localStorage)) {
+        if (!key.startsWith(prefix+'log.'+user+'.')) continue;
+        const entry=read(key.slice(prefix.length),null);
+        if (!entry) continue;
+        records.push(entry);
+        if (entry.days) for (const [date,s] of Object.entries(entry.days)) {
+          earned+=s; if(s>0) sessionDays.add(date);
+        }
+      }
+      records.sort((a,b)=>b.start-a.start);
+    } catch {warn();}
+  }
+  function persist() {
+    if (current && current.clean>0 && user!==guest && !demo) {
+      const {name,...stats}=current; // Never store the stream address in a session summary.
+      save('log.'+user+'.'+current.id,stats);
+      lastWrite=Date.now();
+    }
+  }
+  function clearHold(){lastStamp=null;hold=0;priorIn=false;}
+  function finish(){
+    if (current) {
+      persist();summary=current;
+      current=null;paused=false;clearHold();
+      if(user!==guest && !demo)load();
+    }
+    if(checkPrompt)resetWork();
+    checkPrompt=false;
+    if(active)document.title='Practice — Mind Gym';
+  }
+  function resetWork(){
+    $('pwork').className='';
+    text('pwork','Keep going or pause?');
+    text('pwhy','Try a 30-second attention task. EEG levels alone can’t tell you how well you’re working.');
+    breakUntil=0; text('pbreak','5 min break');
+  }
+  function switchUser(id) {
+    finish();value=null; if(id===guest)guestVisit=uid(); user=id; summary=null; resetWork();profiles();load();
+  }
+  function modal(id,title) {
+    for (const view of ['attention','journalItems','newPerson']) $(view).hidden=id!==view;
+    text('pheading',title);dialog.showModal();
+  }
+  $('pclose').onclick=()=>dialog.close();
+  dialog.onclose=()=>{trial=null;};
+  $('puser').onchange=e=>{
+    if(e.target.value==='add'){
+      e.target.value=user;
+      modal('newPerson','Profiles');$('personName').focus();
+    } else switchUser(e.target.value);
+  };
+  $('newPerson').onsubmit=e=>{
+    e.preventDefault();
+    const name=$('personName').value.trim();
+    if (!name || [...Object.values(people),'Guest'].some(v=>v.toLowerCase()===name.toLowerCase())) {
+      $('personName').setCustomValidity('Choose a distinct nickname.');$('personName').reportValidity();return;
+    }
+    const id=uid();people[id]=name;save('people',people);switchUser(id);dialog.close();e.target.reset();
+  };
+  $('personName').oninput=e=>e.target.setCustomValidity('');
+  $('pjournal').onclick=()=>{
+    const list=$('journalItems');list.replaceChildren();
+    const add=(title,body)=>{
+      const row=document.createElement('div'), b=document.createElement('b');
+      b.textContent=title;row.append(b,document.createElement('br'),body);list.append(row);
+    };
+    const byDay={};
+    for (const r of records) for(const [date,sec] of Object.entries(r.days||{}))byDay[date]=(byDay[date]||0)+sec;
+    const dates=Object.keys(byDay).sort().reverse();
+    if(dates.length) add('Recent practice days',dates.slice(0,7).map(d=>d+' · '+clock(byDay[d])).join('  /  '));
+    const totals={};
+    for(const r of records) if(!r.check) totals[r.marker]=(totals[r.marker]||0)+r.inside;
+    add('Time in range by marker',Object.entries(totals).map(([m,s])=>m+' '+clock(s)).join(' · ')||'No saved practice yet.');
+    for(const r of records){
+      add(new Date(r.start).toLocaleString(),r.check ? 'Work check · '+r.correct+'/15 · '+r.misses+' missed · '+r.falseHits+' false taps':
+        [r.marker,eyeLabel(r.eyes),targets[r.zone],clock(r.clean)+' clean',clock(r.inside)+' in range',clock(r.best)+' best hold'].join(' · '));
+    }
+    modal('journalItems',(people[user]||'Guest')+' · History');
+  };
+  function problem(){
+    if(demo)return '';
+    if(calibrating)return 'Calibrating';
+    if(!live || performance.now()-lastPacket>1500)return 'Waiting for live data';
+    const p=players[0];
+    if(!p || (current && p.name!==current.name))return 'Connect your headset';
+    if(/-SIM(?:-|$)/i.test(p.name))return 'Simulation · use Demo';
+    if(!p.ready)return 'Check headset fit';
+    if(!p.calibrated || (owner[eyes+p.name]||'me')!==baselineUser())return 'Calibrate for this profile';
+    if(!p.fresh || !Number.isFinite(p.sampleTime) || !Number.isFinite(p.levels[markerEl.value]))return 'Waiting for fresh data';
+    return '';
+  }
+  function start(){
+    if(problem()||breakUntil)return;
+    summary=null;paused=false;clearHold();checkPrompt=false;
+    current={id:uid(),start:Date.now(),name:players[0]?.name,marker:markerEl.value,eyes,
+      zone:$('ptarget').value,clean:0,inside:0,best:0,days:{}};
+  }
+  function pause(){
+    paused=true; clearHold();persist();
+  }
+  $('pstart').onclick=()=>{
+    if (!current) start();
+    else if(paused){paused=false;clearHold();}
+    else pause();
+  };
+  $('pend').onclick=finish;
+  $('ptree').onclick=()=>sky=false;
+  $('psky').onclick=()=>sky=true;
+  function setDemo(on){
+    finish(); demo=on;summary=null;resetWork();demoAt=performance.now();
+    const url=new URL(location.href);
+    if(on)url.searchParams.set('demo','1');else url.searchParams.delete('demo');
+    history.replaceState(null,'',url);setSimMode(on?'demo':'off');
+    if(on)start();else load();
+  }
+  $('ptry').onclick=()=>setDemo(!demo);
+  function sample(stamp,level) {
+    if (!current || paused) return;
+    const [lo,hi]=zones[current.zone], inside=level>=lo && level<=hi;
+    const dt=lastStamp===null?0:stamp-lastStamp;
+    if(dt===0 && lastStamp!==null)return;
+    lastStamp=stamp;
+    if(dt<=0||dt>.55){hold=0;priorIn=inside;return;}
+    current.clean+=dt;
+    if(inside && priorIn){
+      hold+=dt;current.inside+=dt;current.best=Math.max(current.best,hold);
+      const date=day();
+      current.days[date]=(current.days[date]||0)+dt;
+    } else hold=0;
+    priorIn=inside;
+    if(hold>=30)current.lastSuccess=current.clean;
+    if(!checkPrompt && current.clean-(current.lastSuccess||0)>=60) {
+      checkPrompt=true;
+      document.title='Check in? · Practice — Mind Gym';
+    }
+    if(checkPrompt && hold>=30){checkPrompt=false;resetWork();document.title='Practice — Mind Gym';}
+    if(Date.now()-lastWrite>5000)persist();
+  }
+  function packet(cal){
+    if(pendingOwner && cal.active){
+      for(const row of cal.tracks||[]) if(row.state==='ready') markOwner(row.name,cal.eyes);
+    }
+    if(showingCal && !cal.active && pendingOwner){
+      for(const name of cal.completed||[]) markOwner(name,cal.eyes);
+      pendingOwner=null;
+    }
+    if(!active || demo)return;
+    if (cal.active) {
+      if(current && !paused)pause();
+    }
+    if(current && (markerEl.value!==current.marker || eyes!==current.eyes))finish();
+    if(problem()){clearHold();value=null;return;}
+    value=players[0].levels[markerEl.value]*100;
+    sample(players[0].sampleTime,value);
+  }
+  function markOwner(name,condition) {
+    const key=condition+name;
+    owner=read('owners',owner);
+    if(owner[key]===pendingOwner)return;
+    owner[key]=pendingOwner;save('owners',owner);
+  }
+  // A separate behavioral check. The EEG score never determines a work recommendation.
+  $('pbreak').onclick=()=>{
+    if(breakUntil){resetWork();document.title='Practice — Mind Gym';return;}
+    if(current){pause();current.lastSuccess=current.clean;}
+    checkPrompt=false;
+    breakUntil=Date.now()+300000;text('pbreak','End break');
+    text('pwhy','Look away from the screen. Come back when you feel ready.');
+  };
+  $('pcheck').onclick=()=>{
+    if(current)pause();
+    text('atrial','Star or ring?');text('stim','✦');$('stim').disabled=true;
+    $('abegin').hidden=false;text('atestmsg','15 shapes in 30 seconds. This is a quick check, not a diagnosis.');
+    modal('attention','Work check');
+  };
+  $('abegin').onclick=()=>{
+    const order=Array.from({length:15},(_,i)=>i<10);
+    for(let i=14;i>0;i--){const j=Math.floor(Math.random()*(i+1));[order[i],order[j]]=[order[j],order[i]];}
+    trial={order,start:performance.now(),index:-1,taps:new Set()};
+    $('abegin').hidden=true;$('stim').disabled=false;
+    text('atestmsg','One response per star. The shape disappears after you tap.');
+    tickTrial();
+  };
+  function tap(){
+    if(!trial || trial.index<0 || trial.blank || trial.taps.has(trial.index))return;
+    trial.taps.add(trial.index); text('stim','·');
+  }
+  $('stim').onclick=tap;
+  dialog.addEventListener('keydown',e=>{
+    if(e.code==='Space' && trial){e.preventDefault();if(!e.repeat)tap();}
+    e.stopPropagation();
+  });
+  function tickTrial(){
+    if(!trial)return;
+    const elapsed=performance.now()-trial.start, index=Math.floor(elapsed/2000);
+    if(index>=15){
+      const {order,taps}=trial;
+      const misses=order.filter((v,i)=>v&&!taps.has(i)).length;
+      const falseHits=order.filter((v,i)=>!v&&taps.has(i)).length;
+      const correct=15-misses-falseHits;
+      const prior=records.filter(r=>r.check).slice(0,5);
+      const avg=prior.reduce((sum,r)=>sum+r.correct,0)/prior.length;
+      const rest=correct<=12 || (prior.length>=3 && correct<=avg-2);
+      trial=null;dialog.close();checkPrompt=false;
+      if(current)current.lastSuccess=current.clean;
+      document.title=(rest?'Break suggested':'Check complete')+' · Practice — Mind Gym';
+      text('pwork',rest?'Consider a short break':'Keep going if you feel ready');
+      $('pwork').className=rest?'warm':'good';
+      text('pwhy',correct+'/15 correct · '+misses+' missed · '+falseHits+' false taps. '+
+        (prior.length>=3?'Recent average '+avg.toFixed(1)+'/15. ':'')+'Suggestion after 3 errors or a 2-point drop. Use your judgment.');
+      if(!demo && user!==guest){
+        save('log.'+user+'.'+uid(),{check:true,start:Date.now(),correct,misses,falseHits});
+        if(!current)load();
+        else records.unshift({check:true,start:Date.now(),correct,misses,falseHits});
+      }
+      return;
+    }
+    trial.index=index; trial.blank=elapsed%2000>=1700;
+    text('atrial',Math.ceil((30000-elapsed)/1000)+' seconds left');
+    text('stim',trial.blank?'':trial.taps.has(index)?'·':trial.order[index]?'✦':'○');
+    $('stim').style.color=trial.order[index]?'#ffdf9c':'#9ab7d0';
+  }
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden && trial){
+      trial=null;$('abegin').hidden=false;$('stim').disabled=true;text('stim','·');
+      text('atrial','Check interrupted');text('atestmsg','No score saved. Restart when ready.');
+    }
+  });
+  addEventListener('pagehide',persist);
+  // Background tabs may stop drawing. Keep the break timer visible in the browser tab.
+  setInterval(()=>{if(active && document.hidden && breakUntil)display();},1000);
+  function paint(total,t,inRange){
+    const g=$('gardenArt').getContext('2d');
+    g.setTransform(2,0,0,2,0,0);g.clearRect(0,0,600,420);
+    const glow=(x,y,r,color)=>{
+      const light=g.createRadialGradient(x,y,0,x,y,r);
+      light.addColorStop(0,color);light.addColorStop(1,color.slice(0,7)+'00');
+      g.fillStyle=light;g.fillRect(x-r,y-r,r*2,r*2);
+    };
+    const dot=(x,y,r,c)=>{g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fill();};
+    const line=(x,y,u,v,c,w)=>{
+      g.strokeStyle=c;g.lineWidth=w;g.lineCap='round';g.beginPath();g.moveTo(x,y);g.lineTo(u,v);g.stroke();
+    };
+    let seed=1142;
+    function rand(){seed=seed*16807%2147483647;return seed/2147483647;}
+    glow(300,210,220,sky?'#526cc755':'#5dd7a635');
+    for(let i=0;i<340;i++){
+      const x=rand()*600,y=rand()*375;
+      g.globalAlpha=Math.sin(x/600*Math.PI)*(.5+.35*Math.sin(i+t*.6));
+      dot(x,y,.2+rand()*1.15,'#cbf9f4');
+    }
+    g.globalAlpha=1;
+    if(sky){
+      const n=(total%210)/30;
+      const points=dipper.map(([x,y])=>[300+x*580,171+y*650]);
+      points.forEach(([x,y],i)=>{
+        if(i)line(...points[i-1],x,y,i<=Math.floor(n)-1?'#f1dea2':'#647999',1.5);
+        if(i===6)line(...points[3],x,y,n>=7?'#f1dea2':'#647999',1.5);
+        glow(x,y,i<n?45:16,i<n?'#ffe6adbb':'#89badb55');dot(x,y,i<Math.floor(n)?6:3,i<Math.floor(n)?'#fff2b6':'#c9e7fa');
+        if(i===Math.floor(n)%7){
+          g.beginPath();g.arc(x,y,17,-Math.PI/2,(n%1*2-.5)*Math.PI);g.lineWidth=3;g.strokeStyle='#ffdf9c';g.stroke();
+        }
+      });
+      for(let i=0;i<Math.min(30,Math.floor(total/210));i++)dot(65+i*16,365,3,'#ffd788');
+    }else{
+      const f=Math.min(1,Math.pow(total/7200,.34));
+      glow(419,107,84,'#ffdf9e42');dot(419,107,21,'#ffe8b7');
+      for(let i=0;i<4;i++){
+        g.fillStyle=['#285058','#203f48','#142f38','#0b2029'][i];
+        g.beginPath();g.moveTo(0,420);
+        for(let x=0;x<=600;x+=3)g.lineTo(x,270+i*26+20*Math.sin(x*.016+2*i)+10*Math.cos(.031*x+i)+rand()*3);
+        g.lineTo(600,420);g.fill();
+      }
+      g.fillStyle='#0b1d24';g.beginPath();g.ellipse(300,400,320,61,0,0,Math.PI*2);g.fill();
+      glow(300,345,90,'#a0eeba2b');
+      const leaves=['#80c2a2','#77dbb5','#429e8e','#c6e8ab','#55ad9c'];
+      function grow(x,y,a,len,d){
+        const u=x+Math.sin(a)*len,v=y-Math.cos(a)*len;
+        line(x,y,u,v,['#b99166','#cead76','#e6c486'][d%3],Math.max(1,9-d*1.55)*(.5+f*.65));
+        if(d<2+Math.floor(f*5)){
+          const delta=.37+rand()*.34;
+          grow(u,v,a*.8-delta,len*(.66+.15*rand()),d+1);
+          grow(u,v,a*.8+delta,len*(.66+.15*rand()),d+1);
+          if(d===1||d===3)grow(u,v,a*.68,len*.83,d+1);
+        }else{
+          for(let k=0;k<7;k++){
+            const angle=rand()*6.28,r=rand()*(12+f*15),lx=u+Math.sin(angle)*r,ly=v+Math.cos(angle)*r;
+            g.fillStyle=leaves[Math.floor(rand()*5)];
+            g.beginPath();g.ellipse(lx,ly,3+rand()*4,1.8+rand()*2,angle+.06*Math.sin(t+lx),0,Math.PI*2);g.fill();
+          }
+          if(rand()<f*.7){glow(u,v,11,'#ffbb7788');dot(u,v,2.6,'#ffe3a0');}
+        }
+      }
+      grow(300,349,0,39+f*65,0);
+      for(let i=0;i<65;i++){
+        const x=300+(rand()-.5)*465,y=348+rand()*52;
+        line(x,y,x-2+4*rand(),y-rand()*9,'#387064',1.2);
+      }
+      for(let i=0;i<25;i++){
+        const x=300+180*Math.sin(i*36.8+t*.08),y=347-(i*93+t*(inRange?20:4))%215;
+        glow(x,y,8,inRange?'#ffe16c88':'#ffd47c33');dot(x,y,inRange?1.8:1,'#ffedaa');
+      }
+      const fade=g.createLinearGradient(0,0,600,0);
+      for(const [x,c] of [[0,'transparent'],[.15,'black'],[.85,'black'],[1,'transparent']])fade.addColorStop(x,c);
+      g.globalCompositeOperation='destination-in';g.fillStyle=fade;g.fillRect(0,0,600,420);
+      const base=g.createLinearGradient(0,365,0,420);base.addColorStop(0,'black');base.addColorStop(1,'transparent');
+      g.fillStyle=base;g.fillRect(0,0,600,420);g.globalCompositeOperation='source-over';
+    }
+  }
+  function display(){
+    if(!active)return;
+    tickTrial();
+    const now=performance.now();
+    if(now-lastDraw<60)return;
+    lastDraw=now;
+    if(demo && current && !paused){
+      const t=(now-demoAt)/1000;
+      value=50+13*Math.sin(t*.51);
+      sample(t,value);
+    }
+    const run=current||summary, clean=run?.clean||0, inside=run?.inside||0;
+    const total=(demo?1120:earned)+((current||demo||user===guest)?inside:0);
+    const days=new Set([...sessionDays,...Object.keys(current?.days||{})]).size;
+    const [lo,hi]=zones[$('ptarget').value], issue=problem();
+    $('pcheck').disabled=!!breakUntil;
+    $('ptry').disabled=!!current && !demo;
+    const ok=value!=null && !issue && value>=lo && value<=hi;
+    text('pprivacy',demo?'Demo · Sample growth. Nothing saved.':user===guest?'Guest · No saved history.':'Saved in this browser · Shared device, no password.');
+    text('ptry',demo?'Exit demo':'Demo');
+    text('ptitle',sky?'Your night sky':'Your practice tree');
+    text('pdays',demo?'Sample garden · Day 4':days+' practice day'+(days===1?'':'s')+' · '+clock(total)+' in range');
+    $('psky').classList.toggle('on',sky);$('ptree').classList.toggle('on',!sky);
+    const goal=sky?210:7200;
+    text('pgoal',sky?'Constellation '+(1+Math.floor(total/goal)):(total>=goal?'Two hours complete · '+Math.floor(total/goal)+'×':'Two-hour challenge'));
+    text('pcredit',sky?Math.floor(total%goal/30)+' / 7 stars · 30s each':clock(total)+' / 2h');
+    $('pfill').style.width=(sky?total%goal/goal:Math.min(1,total/goal))*100+'%';
+    paint(total,now/1000,ok && current && !paused);
+    text('pcue',paused?'Session paused':current ? issue || (ok ? 'Holding · '+clock(hold) : 'Outside target') :
+      summary?'Session complete':issue||'Ready to practice');
+    $('pcue').className=paused?'':current && ok?'good':issue?'warm':'';
+    text('pinstruction',summary && !current ? run.marker+' · '+targets[run.zone]+' · '+eyeLabel(run.eyes) :
+      markerEl.selectedOptions[0].text+' · '+(issue?'Rest is 50':Math.round(value??50)+' / 100')+' · Aim for a 30s hold');
+    $('pzone').style.marginLeft=lo+'%';$('pzone').style.width=(hi-lo)+'%';
+    $('zoneMark').hidden=value==null||!!issue;$('zoneMark').style.left=(value??50)+'%';
+    text('ptotal',clock(clean));text('pin',clock(inside));text('pbest',clock(run?.best||0));
+    text('pscore',clean?Math.round(100*inside/clean)+'% in range':'');
+    $('pend').hidden=!current;
+    $('pstart').disabled=(!current||paused) && (!!issue||!!breakUntil);
+    text('pstart',current?(paused?'Resume':'Pause'):'Start session');
+    $('puser').disabled=!!current||demo;
+    $('pjournal').disabled=!!current||demo||user===guest;
+    $('ptarget').disabled=!!current;
+    if(breakUntil){
+      if(breakUntil<=Date.now()){
+        document.title='Break complete · Practice — Mind Gym';
+        resetWork();text('pwork','Break complete');
+      }else {
+        const countdown=clock(Math.ceil((breakUntil-Date.now())/1000));
+        text('pwork','Break · '+countdown);
+        const title=countdown+' break · Practice — Mind Gym';
+        if(document.title!==title)document.title=title;
+      }
+    }else if(checkPrompt && !paused){
+      text('pwork','Time to check in?');text('pwhy','No 30-second hold in the last minute. Try the attention check if work feels harder.');
+    }
+  }
+  function enter(enabled){
+    if(enabled===active)return;
+    active=enabled;root.hidden=!enabled;document.body.classList.toggle('practicing',enabled);
+    if(!enabled){finish();if(dialog.open)dialog.close();demo=false;summary=null;resetWork();return;}
+    people=read('people',{me:'Me'});owner=read('owners',{});profiles();load();
+    if(simMode!=='off')setSimMode('off');
+  }
+  return {enter,packet,display,setDemo,finish,expectCalibration,get pinned(){return current?.name;}};
+})();
 
 let last = performance.now();
 function frame(now) {
@@ -2555,6 +3058,7 @@ if (!gl) {
     syncGameURL();
     refreshGame();
   }
+  if(modes[mode].practice && query.has('demo')) practice.setDemo(true);
   if (query.has('bars')) { barsOn.checked = true; toggleBars(); }
   requestAnimationFrame(frame);
 }
