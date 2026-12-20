@@ -58,3 +58,21 @@ class BatteryTest(unittest.TestCase):
             self.assertEqual(restored.saved_cal["one"]["alpha"], [1, 2])
             reading = restored.battery_snapshot()["one"]
             self.assertEqual(reading, {"percent": 17, "fresh": False})
+
+    def test_brain_selects_the_requested_headset_or_waits(self):
+        import time
+        hub = Hub()
+        hub.next_sample = float("inf")
+        for name in ("A", "B"):
+            h = Mock(last_seen=time.time(), cal=None, cols=[1], ok=None)
+            h.name = name
+            h.markers.return_value = None
+            h.connectivity.return_value = {"band": "alpha"}
+            hub.headsets[name] = h
+        opts = ("alpha", "alpha", "plv")
+        hub.conn_opts = {key: (*opts, key) for key in ("", "B", "missing")}
+        hub.ticks = 4
+        hub.snapshot()
+        self.assertEqual(hub.conn[(*opts, "")]["headset"], "A")
+        self.assertEqual(hub.conn[(*opts, "B")]["headset"], "B")
+        self.assertIsNone(hub.conn[(*opts, "missing")])

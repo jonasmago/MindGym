@@ -142,10 +142,32 @@ The hub keeps the last percentage in memory until restart. The low charge highli
 starts at 15%. Signal quality and battery level are independent.
 
 To check, open `/#tug-of-war` with two streaming headsets in Auto. Turn off one.
-Check that its indicator says Disconnected and shows the last charge. Reconnect it
+Check that its indicator says Reconnecting and shows the last charge. Reconnect it
 and check that the next battery update restores the live percentage.
 
-## Choosing a player (1.2)
+## Choosing players (1.11)
+
+A saved name never creates a disconnect warning. Open **Headsets** to see
+standby devices, offline labels and their last known charge.
+
+- **Auto** follows clean signals. In Galaxy, a second player joining a solo
+  view needs two seconds of clean contact. After 20 seconds together the pair
+  gets a 90-second reconnect window. The remaining galaxy keeps responding.
+  Choose **Continue solo** to pin the remaining headset immediately.
+- **Together** waits for at least two players until you change the selection.
+  Co-op and Synchrony always require two. **Solo Galaxy** leaves the pair
+  view. A calibrated two-player Tug match waits for its partner without a
+  timeout, preserving the score.
+- **Solo** pins one device. Brain, Network, Raw signal and Signal check
+  display one device at a time. The selected device stays visible even if
+  its signal drops. A poor fit and a dropped connection have separate labels.
+- **Demo** ignores live headset status. Auto infers participants only from
+  the current page session. Explicit Solo and Together choices survive reloads
+  in the same tab.
+
+Run `python smoke_players.py` with Playwright and Chromium available to
+exercise these transitions using synthetic data without a hub or headsets.
+
 
 In Tug of War, open **Players** and select **Solo** for the headset you want.
 The game starts a fresh round against your baseline and keeps your calibration.
@@ -272,7 +294,7 @@ other. Its progress should remain. Exit demo to resume live input.
 ### Automatic reconnection (1.8.1)
 
 Keep the Bluetooth streamers running. The hub checks for streams automatically.
-A timed-out stream now drops independently. Solo keeps the other headset's battery visible.
+A timed-out stream now drops independently. Solo keeps other battery readings in **Headsets**.
 For OpenMuse devices that only report charge at startup, a launcher can call
 `muse_charge.stream(command, address)` with an unbuffered OpenMuse command.
 The hub uses that local reading until newer telemetry arrives. It marks readings

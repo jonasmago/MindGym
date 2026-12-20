@@ -47,7 +47,7 @@ RAIL = 350000.0        # microvolts; beyond this the amplifier is saturated (ele
 EEG_BAND = (1.0, 45.0) # everything is band-limited to this first: removes electrode drift and mains hum
 MIN_SD, MAX_SD = 0.5, 75.0  # microvolts in that band; outside this a channel is flat or too noisy
 CONN_SECONDS = 3       # window for electrode-to-electrode synchrony
-CONN_DEFAULT = ("alpha", "alpha", "plv")  # band for bonds, band for electrode strength, measure
+CONN_DEFAULT = ("alpha", "alpha", "plv", "")  # bond band, power band, measure, selected stream
 PAD_SECONDS = 2        # extra history filtered along with each window, so filter edges fall outside it
 
 def clean_filter(fs):
@@ -551,7 +551,7 @@ class Hub:
             if raw and self.calib:
                 self.calib["samples"].setdefault(h.key, []).append(h.score_now)
             players.append({
-                "name": h.name,
+                "name": h.name, "mapped": bool(h.layout),
                 "ready": raw is not None,
                 "calibrated": h.cal is not None,
                 "good": h.good, "channels": len(h.cols), "fs": h.fs, "fallback": h.fallback,
@@ -575,9 +575,10 @@ class Hub:
             mapped = [h for h in ordered if h.layout]
             self.conn = {}
             for opts in set(self.conn_opts.values()) or {CONN_DEFAULT}:
-                c = mapped[0].connectivity(*opts) if mapped else None
+                pick = next((h for h in mapped if not opts[3] or h.name == opts[3]), None)
+                c = pick.connectivity(*opts[:3]) if pick else None
                 if c:
-                    c["headset"] = mapped[0].name
+                    c["headset"] = pick.name
                 self.conn[opts] = c
         out = {"players": players, "batteries": self.battery_snapshot(), "pairs": self.pairs, "sim": None, "calibration": cal_state,
                "stale": sorted(name for name, _ in self.stale.values())}
@@ -630,7 +631,9 @@ class Hub:
                     for key, allowed in (("band", BANDS), ("power_band", BANDS), ("measure", ("plv", "lag"))):
                         if d.get(key) in allowed:
                             cur[key] = d[key]
-                    self.conn_opts[ws] = (cur["band"], cur["power_band"], cur["measure"])
+                    name = d.get("headset")
+                    self.conn_opts[ws] = (cur["band"], cur["power_band"], cur["measure"],
+                                          name if isinstance(name, str) else "")
                 elif d.get("type") == "raw":
                     if d.get("on"):
                         self.raw_pages[ws] = (d.get("headset"), bool(d.get("filtered", True)))

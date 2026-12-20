@@ -105,7 +105,7 @@
 <canvas id="c"></canvas>
 <canvas id="o" style="display:none"></canvas>
 <div class="hud" id="hl"></div><div class="hud" id="hr"></div><div class="hud" id="hc"></div><div class="hud" id="hb"></div>
-<div id="top" class="ui"><b>MIND GYM <small>1.10</small></b></div>
+<div id="top" class="ui"><b>MIND GYM <small>1.11</small></b></div>
 <div id="links" role="status" aria-live="polite" aria-atomic="true"></div>
 <div id="hint" class="ui"></div>
 <div id="panel" class="ui">
@@ -226,8 +226,7 @@ function drawBars(ps) {
 }
 
 let single = false;
-const REJOIN_MS = 30000;
-let pairSeen = -1e9, tugPause = '', together = { level: 0, note: '', pairs: [] };
+let tugPause = '', together = { level: 0, note: '', pairs: [] };
 function setSingle(v) {
   if (v === single) return;
   single = v;
@@ -237,22 +236,92 @@ function setSingle(v) {
 let players = [], lastPacket = -Infinity, calibrating = false;
 let availablePlayers = [], soloName = '';
 try { soloName = sessionStorage.getItem('soloHeadset') || ''; } catch {}
-function choosePlayer(name) {
-  if (name === soloName) return;
-  soloName = name;
-  pairSeen = -1e9;
-  try { sessionStorage.setItem('soloHeadset', name); } catch {}
+// Device history belongs in Headsets. Only this tab's current activity can create a warning.
+let requirePair = false;
+try { requirePair = !soloName && sessionStorage.getItem('requirePair') === '1'; } catch {}
+const JOIN_MS=2000, ESTABLISHED_MS=20000, RECONNECT_MS=90000;
+function newSession() {
+  return {names:[], since:null, confirmed:false, missingSince:null, lastOne:null, lastSeen:0};
+}
+let session=newSession(), intent={names:[],waiting:false};
+function choosePlayer(name, pair=false) {
+  soloName=name;
+  requirePair=pair;
+  session=newSession();
+  try {
+    sessionStorage.setItem('soloHeadset',name);
+    sessionStorage.setItem('requirePair',pair?'1':'0');
+  } catch {}
   chk.name = rawState.headset = name || null;
   rawState.view = null;
   resetCheck(null);
-  sendRaw();
+  sendRaw(); sendConn();
+}
+function deviceLabel(name) {
+  return [shortName(name),bandDetails(name).color].filter(Boolean).join(' · ');
+}
+function oneView(m) { return m.raw || m.test || m.brain; }
+function planSession(all,m,now) {
+  const names=all.map(p=>p.name);
+  if (simMode!=='off') return {names};
+  if (soloName) return {names:[soloName], focus:soloName};
+  if (oneView(m)) {
+    const focus=(m.raw ? rawState.headset : m.test ? chk.name : all.find(p=>p.mapped!==false)?.name) || names[0];
+    return {names:focus?[focus]:[],focus};
+  }
+  const required=!!m.pair || requirePair;
+  const ready=all.filter(p=>p.ready);
+  const s=session;
+  // Preserve the identities of the two players through a dropout. Never substitute a spare.
+  if (s.names.length===2 && (required || s.confirmed || s.match)) {
+    const absent=s.names.filter(name=>!all.some(p=>p.name===name && p.ready));
+    if (absent.length) {
+      s.missingSince??=now;
+      const remaining=RECONNECT_MS-(now-s.missingSince);
+      const locked=required || (m.tug && s.match);
+      if (locked || remaining>0)
+        return {names:s.names, waiting:true, absent, required, remaining:locked ? null : remaining};
+      session=newSession();
+      return planSession(all,m,now);
+    }
+    s.missingSince=null;
+    if (m.tug && ready.every(p=>p.calibrated)) s.match=true;
+    if (ready.length===2) return {names:s.names,required};
+  }
+  if (ready.length>=2) {
+    const active=ready.map(p=>p.name);
+    if (active.join('|')!==s.names.join('|')) {
+      s.names=active; s.since=now; s.confirmed=false; s.match=false;
+    }
+    if (required || now-s.since>=ESTABLISHED_MS) s.confirmed=true;
+    // A brief flash of contact on a spare should not split a solo visualization.
+    if (!required && !m.tug && now-s.since<JOIN_MS && active.includes(s.lastOne))
+      return {names:[s.lastOne]};
+    s.lastOne=null;
+    if (m.tug && ready.every(p=>p.calibrated)) s.match=true;
+    return {names:active,required};
+  }
+  s.names=[]; s.since=null; s.confirmed=s.match=false;
+  if (required) return {names,required,waiting:names.length<2};
+  const one=ready[0] || all.find(p=>p.name===s.lastOne) || all[0];
+  if (one) {
+    s.lastOne=one.name; s.lastSeen=now;
+    return {names:[one.name]};
+  }
+  return {names:s.lastOne && now-s.lastSeen<30000 ? [s.lastOne] : []};
 }
 $('playMode').onclick = () => openMenu($('playMode'), [
-  { label: 'Auto', help: 'Use all headsets. Allow 30 seconds for a partner to reconnect.', on: !soloName, pick: () => choosePlayer('') },
-  ...availablePlayers.map(p => ({
-    label: 'Solo · ' + shortName(p.name),
-    help: (!p.ready ? 'Check fit' : p.calibrated ? 'Ready' : 'Needs calibration') + ' · Ignore other headsets until you switch back.',
-    on: soloName === p.name, pick: () => choosePlayer(p.name)
+  {label:'Auto', help:'Follow clean signals. Hold an established pair for 90 seconds during a dropout.',
+    on:!soloName && (!requirePair || oneView(modes[mode])),pick:()=>choosePlayer('')},
+  ...(!oneView(modes[mode]) ? [{label:'Together',help:'Require at least two headsets. Never switch to solo automatically.',
+    on:requirePair,pick:()=>choosePlayer('',true)}] : []),
+  ...availablePlayers.map(p=>({
+    label:(modes[mode].pair ? 'Solo Galaxy · ' : 'Solo · ')+deviceLabel(p.name),
+    help:(!p.ready?'Check fit':p.calibrated?'Ready':'Needs calibration')+' · Ignore other headsets.',
+    on:soloName===p.name,pick:()=>{
+      choosePlayer(p.name);
+      if (modes[mode].pair) setMode(modes.findIndex(m=>m.stars));
+    }
   }))
 ]);
 const aliases = new Map(), hardware = new Map();
@@ -275,19 +344,19 @@ function shortName(n) {
   return aliases.get(n) || (id ? 'Muse ' + id[1].replace(/[:-]/g, '').slice(-4) : n);
 }
 // Retain missing streams across the Auto grace period and reloads in this tab.
-const expected = new Set();
+const knownBands = new Set();
 try {
-  for (const name of JSON.parse(sessionStorage.getItem('seenBands') || '[]')) expected.add(name);
+  for (const name of JSON.parse(sessionStorage.getItem('seenBands') || '[]')) knownBands.add(name);
   // Previously named Muse headsets may already be offline when this page opens.
   for (const key of Object.keys(localStorage)) {
-    if (key.startsWith('band:Muse-EEG (')) expected.add(key.slice(5));
+    if (key.startsWith('band:Muse-EEG (')) knownBands.add(key.slice(5));
   }
 } catch {}
 function rememberBands(names) {
-  const size = expected.size;
-  for (const name of names) if (!/-SIM(?:-|$)/i.test(name)) expected.add(name);
-  if (size !== expected.size) {
-    try { sessionStorage.setItem('seenBands', JSON.stringify([...expected])); } catch {}
+  const size = knownBands.size;
+  for (const name of names) if (!/-SIM(?:-|$)/i.test(name)) knownBands.add(name);
+  if (size !== knownBands.size) {
+    try { sessionStorage.setItem('seenBands', JSON.stringify([...knownBands])); } catch {}
   }
 }
 let batteries = {};
@@ -328,37 +397,55 @@ function updateControlsStatus() {
 }
 function connectionLabels() {
   const age = performance.now() - heartbeat;
-  if (age >= 3000 && simMode !== 'demo' && location.protocol !== 'file:') {
-    return [[age >= 10000 ? 'lost' : 'fit', 'Hub not responding · Reconnecting…', null, null, null, age >= 10000, feedback === 'Hub connected.' ? '' : feedback]];
+  if (age >= 3000 && simMode === 'off' && location.protocol !== 'file:') {
+    return [[age >= 10000 ? 'lost' : 'fit', 'Hub not responding · Reconnecting…', null, null, null, {restart:age >= 10000, message:feedback === 'Hub connected.' ? '' : feedback}]];
   }
   if (simMode !== 'off') return [['demo', 'Simulation · No live input']];
   if (!live || !Number.isFinite(lastPacket)) return [['fit', 'Connecting to hub…']];
-  const names = soloName ? [...new Set([soloName, ...availablePlayers.map(p => p.name)])] : [...expected];
-  if (!names.length) return [['lost', 'Searching automatically for headset streams']];
-  return names.map(name => {
+  const names = intent.names;
+  if (!names.length) return [['demo', intent.required ? 'Waiting for two headsets' : 'Looking for a headset']];
+  const labels = names.map(name => {
     const p = availablePlayers.find(v => v.name === name);
     const {color, connector} = bandDetails(name);
     const label = [shortName(name), color, connector].filter(Boolean).join(' · ');
     const reading = batteries[name];
     const percent = reading?.percent;
     const old = !p || !reading?.fresh;
-    const state = !p ? 'lost' : !p.ready ? 'fit' : 'ok';
-    const detail = !p ? 'Disconnected · Retrying' : !p.ready ? 'Check fit' : 'Live';
-    return [state, label, detail, percent, old, false, null, name];
+    const state = p?.ready ? 'ok' : 'fit';
+    const detail = !p ? 'Reconnecting…' : !p.ready ? 'Check fit' : 'Live';
+    return [state, label, detail, percent, old, {name}];
   });
+  if (intent.required && names.length===1) labels.push(['demo','Waiting for a second headset']);
+  const usable=availablePlayers.filter(p=>p.ready);
+  if (soloName && modes[mode].pair) labels.push(['demo','Two players required',null,null,null,{choice:'Use Auto'}]);
+  else if (usable.length===1 && (intent.waiting || (intent.required && players.some(p=>!p.ready)) ||
+      (intent.focus && !players.length)))
+    labels.push(['demo',deviceLabel(usable[0].name),null,null,null,
+      {choice:modes[mode].pair ? 'Solo Galaxy' : 'Continue solo',target:usable[0].name}]);
+  return labels;
 }
 let lastLabels = '';
 function showConnections() {
   const labels = connectionLabels(), key = JSON.stringify(labels);
   if (key === lastLabels) return;
   lastLabels = key;
-  $('links').replaceChildren(...labels.map(([state, label, detail, percent, old, restart, message, name]) => {
+  $('links').replaceChildren(...labels.map(([state, label, detail, percent, old, {restart,message,name,choice,target}={}]) => {
     const item = document.createElement('span');
     item.className = 'band ' + state;
     if (detail) item.append(label);
     const status = document.createElement('strong');
     status.textContent = detail || label;
     item.append(status);
+    if (choice) {
+      const button=document.createElement('button');
+      button.textContent=choice;
+      button.className='editBand';
+      button.onclick=()=>{
+        choosePlayer(target || '');
+        if (target && modes[mode].pair) setMode(modes.findIndex(m=>m.stars));
+      };
+      item.append(button);
+    }
     if (restart && localControls) {
       item.append(controlButton('restart'));
       if (message) item.append(message);
@@ -404,7 +491,7 @@ function editBands(selected) {
   }
   menu.append(guide);
   const devices = [...availablePlayers];
-  for (const name of expected) {
+  for (const name of knownBands) {
     if (!devices.some(p => p.name === name)) devices.push({name});
   }
   const rows = devices.filter(p=>!selected || selected===p.name).map(p => {
@@ -414,7 +501,8 @@ function editBands(selected) {
     id.textContent=p.name;
     menu.append(id);
     const label = document.createElement('label'), input = document.createElement('input');
-    const side=i<0 ? 'Offline' : soloName && simMode==='off' ? (soloName===p.name ? 'Solo' : 'Standby') : i%2 ? 'Right' : 'Left';
+    const side=i<0 ? 'Offline' : !intent.names.includes(p.name) ? 'Standby' :
+      intent.names.length===1 ? 'Solo' : intent.names.indexOf(p.name)%2 ? 'Right' : 'Left';
     label.textContent=side+' · Name';
     input.type = 'text'; input.maxLength = 16; input.value = shortName(p.name);
     label.append(input);
@@ -437,8 +525,10 @@ function editBands(selected) {
   menu.refresh = () => {
     for (const row of rows) {
       const p = availablePlayers.find(v => v.name === row.name);
-      row.info.textContent = p ? fitText(p) + ' · ' + (p.ready ? p.fallback ? 'Using forehead' : 'Ready' : 'Checking signal') +
-        (p.calibrated ? ' · Calibrated' : ' · No baseline') : 'Disconnected';
+      const power=batteries[row.name];
+      const charge=Number.isFinite(power?.percent) ? ((!p || !power.fresh ? 'Last ' : '')+power.percent+'% · ') : '';
+      row.info.textContent = charge + (p ? fitText(p) + ' · ' + (p.ready ? p.fallback ? 'Using forehead' : 'Ready' : 'Checking signal') +
+        (p.calibrated ? ' · Calibrated' : ' · No baseline') : 'Offline');
     }
   };
   menu.refresh();
@@ -495,25 +585,32 @@ function onData(d) {
   Object.assign(batteries, d.batteries || {});
   rememberBands([...real.map(p => p.name), ...(d.stale || [])]);
   const solo = simMode === 'off' && !!soloName;
-  const ps = solo ? availablePlayers.filter(p => p.name === soloName) : availablePlayers;
+  const view=modes[mode], now=performance.now();
+  intent=planSession(availablePlayers,view,now);
+  const ps=intent.names.map(n=>availablePlayers.find(p=>p.name===n)).filter(Boolean);
+  const waiting=!!intent.waiting;
   $('playMode').hidden = simMode !== 'off';
-  const label = solo ? 'Players · Solo · ' + shortName(soloName) + ' ▾' : 'Players · Auto ▾';
+  const policy=solo ? 'Solo · '+deviceLabel(soloName) : oneView(view) ? 'One headset' :
+    requirePair ? 'Together' : view.pair ? 'Auto · 2 required' :
+    'Auto'+(waiting ? ' · Reconnecting' : intent.names.length===1 ? ' · Solo' : intent.names.length ? ' · '+intent.names.length+' playing' : '');
+  const label='Players · '+policy+' ▾';
   if ($('playMode').textContent !== label) $('playMode').textContent = label;
-  players = ps; lastPacket = performance.now(); calibrating = d.calibration.active;
+  players = ps; lastPacket = now; calibrating = d.calibration.active;
   showConnections();
   openMenuEl?.refresh?.();
-  // A headset that drops out of a two-player game is waited for, instead of switching to single player.
-  if (ps.length >= 2 && simMode === 'off') pairSeen = performance.now();
-  const waiting = !solo && simMode === 'off' && ps.length < 2 && performance.now() - pairSeen < REJOIN_MS;
-  if (!waiting) setSingle(solo || (ps.length === 1 && simMode === 'off'));
+  setSingle(simMode==='off' && !waiting && (solo || ps.length===1 || oneView(view)));
   together = { level: 0, note: '', pairs: d.pairs || [] };
   tugPause = '';
   if (simMode !== 'off') {
     // Simulating: the levels come from the page itself, not from the headsets.
   } else if (waiting) {
-    tugPause = together.note = 'Paused: reconnect or choose Solo in Players'; T.sync = 0;
-  } else if (solo && !ps.length) {
-    tugPause = 'Paused: waiting for ' + shortName(soloName);
+    const missing=intent.absent?.map(deviceLabel).join(', ');
+    tugPause = together.note = 'Paused · Waiting for '+(missing || (ps.length ? 'a second headset' : 'two headsets'));
+    // A live partner keeps their own side of Galaxy while the missing side rests.
+    const level=i=>ps.find(p=>p.name===intent.names[i] && p.ready)?.levels[m] ?? 0;
+    T.a=level(0); T.b=level(1); T.sync=0;
+  } else if (!ps.length) {
+    tugPause = intent.names.length ? 'Paused · Waiting for '+deviceLabel(intent.names[0]) : '';
     T.a = T.b = T.sync = 0;
   } else if (single) {
     T.a = ps[0].levels[m];
@@ -537,6 +634,7 @@ function onData(d) {
   statusEl.textContent = ps.length
     ? `${ps.length} headset${ps.length === 1 ? '' : 's'} live${ps.some(p => /-SIM(?:-|$)/i.test(p.name)) ? ' (simulated)' : ''}`
     : 'Searching for headset streams';
+  if (intent.remaining && ps.some(p=>p.ready)) statusEl.textContent='Solo in '+Math.ceil(intent.remaining/1000)+'s unless the pair reconnects';
   if (simMode !== 'off') statusEl.textContent = 'Simulating' + (simMode === 'cursor' ? ' · move the cursor' : '');
   readEl.hidden = !!(modes[mode]?.tug || modes[mode]?.pair);
   readEl.textContent = single ? `marker ${T.a.toFixed(2)} · second ${T.b.toFixed(2)}`
@@ -548,7 +646,7 @@ function onData(d) {
   if (checked && checked.name !== chk.shown) resetCheck(checked.name);
   onCheck(checked && checked.check);
   drawBars(ps);
-  onConn(d.conn);
+  onConn(solo && d.conn?.headset!==soloName ? null : d.conn);
   rawState.view = d.rawview && (!rawState.headset || d.rawview.headset === rawState.headset) ? d.rawview : null;
   if (modes[mode]?.raw && !rawState.headset && ps.length) {
     rawState.headset = ps[0].name; rawState.view = null; sendRaw();
@@ -557,17 +655,18 @@ function onData(d) {
   if (!waiting && names.join('|') !== playerNames.join('|')) {
     playerNames = names; resetGame();
   }
-  if (names.join('|') !== rawState.names.join('|')) { rawState.names = names; if (modes.length) updateControls(); }
+  const choices=solo ? names : availablePlayers.map(p=>p.name);
+  if (choices.join('|') !== rawState.names.join('|')) { rawState.names = choices; if (modes.length) updateControls(); }
   const cal = d.calibration, nCal = ps.filter(p => p.calibrated).length;
   calEl.classList.toggle('on', cal.active);
   if (cal.active) {
     calMsg.textContent = `Calibrating · ${Math.ceil(cal.remaining)} s`;
     calBar.style.width = 100 * (1 - cal.remaining / cal.seconds) + '%';
   }
-  if (nCal) statusEl.textContent += nCal === ps.length ? ' · calibrated' : ` · ${nCal}/${ps.length} calibrated`;
+  if (!waiting && simMode==='off' && nCal) statusEl.textContent += nCal === ps.length ? ' · calibrated' : ` · ${nCal}/${ps.length} calibrated`;
   const dead = ps.filter(p => !p.ready).map(p => p.name);
-  if (dead.length) statusEl.textContent += ` · no signal: ${dead.map(shortName).join(', ')}`;
-  const stale = (d.stale || []).filter(n => !solo || n === soloName);
+  if (!waiting && simMode==='off' && dead.length) statusEl.textContent += ` · no signal: ${dead.map(shortName).join(', ')}`;
+  const stale = (d.stale || []).filter(n => simMode==='off' && intent.names.includes(n));
   if (stale.length) statusEl.textContent += ` · not answering: ${stale.map(shortName).join(', ')}`;
   statusEl.title = statusEl.textContent;
   calBtn.textContent = nCal ? 'Recalibrate' : 'Calibrate';
@@ -628,10 +727,10 @@ function setSimMode(v) {
     lastPacket=-Infinity;
     T.a=T.b=T.sync=0;
   }
-  simMode = v; syncGameURL(); refreshGame(); resetGame(); pairSeen = -1e9;
+  simMode = v; syncGameURL(); refreshGame(); resetGame();
   $('simBtn').textContent = 'Simulate: ' + { off: 'Off', demo: 'Demo', random: 'Random', cursor: 'Cursor' }[v] + ' ▾';
   $('simBtn').classList.toggle('on', v !== 'off');
-  sendSimulate();
+  sendSimulate(); sendConn();
 }
 addEventListener('pointermove', e => {
   pointer = [e.clientX / innerWidth, 1 - e.clientY / innerHeight];
@@ -1408,7 +1507,7 @@ function stepTug(dt) {
     if (Math.abs(U.PX) >= 1) { U.PX = Math.sign(U.PX); score[U.PX < 0 ? 0 : 1]++; flash = 90; chime(U.PX * .85); }
   }
   U.F = flash ? Math.sin(flash * .3) ** 2 : 0;
-  const [nl, nr] = sideNames(), pct = Math.floor(Math.abs(U.PX)*100);
+  const [nl='Left', nr='Right'] = intent.waiting ? intent.names.map(shortName) : sideNames(), pct = Math.floor(Math.abs(U.PX)*100);
   const leftGoal = U.PX < 0;
   const side = leftGoal ? 'left goal' : 'right goal';
   const points = v => paused ? '—' : 'Level ' + (v*100).toFixed(1);
@@ -1424,15 +1523,16 @@ let galPB = 0;  // the right-hand galaxy's own flow phase
 function stepGalaxy() {
   const two = !single;
   document.body.classList.toggle('twoGal', two);
-  const [nl, nr] = two ? sideNames() : ['', ''];
+  const [nl='', nr=''] = two ? (intent.waiting ? intent.names.map(shortName) : sideNames()) : [];
   hud.l.textContent = nl; hud.r.textContent = nr;
-  hud.c.textContent = simMode === 'off' && live && tugPause.startsWith('Paused') ? tugPause : '';
+  hud.c.textContent = ''; // Connection badges already describe missing players and poor contact.
 }
 function syncPause() {
   const game = modes[mode]?.coop ? 'Co-op' : 'Synchrony';
   if (simMode !== 'off') return '';
   if (!live || performance.now() - lastPacket > 1800) return 'Waiting for live data';
-  if (soloName) return game + ' needs two headsets. Choose Auto in Players.';
+  if (soloName) return game + ' needs two headsets. Select Use Auto to play together.';
+  if (intent.waiting && together.note) return together.note;
   if (players.length < 2) return game + ' paused · Waiting for ' + (players.length ? 'a second headset' : 'two headsets');
   return calibrating ? 'Calibrating' : together.note;
 }
@@ -1906,7 +2006,7 @@ c.addEventListener('pointerup', () => BR.drag = null); c.addEventListener('point
 // The hub computes one band and measure for everyone; tell it what this page wants.
 function sendConn() {
   const band = v => v === 'lzc' ? 'alpha' : v, b = band(markerEl.value);
-  send({ type: 'conn', band: b, power_band: $('m2wrap').hidden ? b : band($('marker2').value), measure: $('measure').value });
+  send({ type: 'conn', headset: simMode==='off' ? soloName : '', band: b, power_band: $('m2wrap').hidden ? b : band($('marker2').value), measure: $('measure').value });
 }
 function updateControls() {
   refreshGame();
