@@ -248,3 +248,23 @@ For a smoke test open [Cursor mode](http://localhost:8765/?simulate=cursor#co-op
 Move to the upper right to charge, then upper left to pause. Test gravity
 in Hoop. Match the levels in Telepathy by moving along the diagonal from
 bottom left to top right. Check the win, reset and demo controls.
+
+### Original and V2 (1.8)
+
+Use the Original / V2 switch next to the game menu. The tab remembers
+progress separately for each version. V2 smooths the two team levels over
+roughly half a second. Meters show those levels on a 0–100 scale.
+The rules above describe Original. Try these V2 demos with Sound → Tones.
+
+| Game | V2 demo | Goal and audio cues |
+| --- | --- | --- |
+| Big Dipper | [Aurora Dipper](http://localhost:8765/?demo&game=dipper&v=2#co-op) | The lower level sets the charge and shimmer rate. Dips drain only the unfinished star. |
+| Duet | [Slow Canon](http://localhost:8765/?demo&game=duet&v=2#co-op) | Rise above rest and match within 10 points. Listen for an octave and earn seven musical layers. |
+| Tree of Life | [Sap Rising](http://localhost:8765/?demo&game=tree&v=2#co-op) | A stereo pulse identifies the leader. During each four-second turn, the leader must exceed 52 while the partner holds 40–60 for two cumulative seconds. Success advances one step and failure costs one. After seven steps rise together for 1.75 seconds. |
+| Telepathy | [Mirror Walk](http://localhost:8765/?demo&game=match&v=2#co-op) | Both levels must stay within ten points of the drifting lantern and each other. Listen for three pitches converging. |
+| Resonance Hoop | [Thermal Glider](http://localhost:8765/?demo&game=hoop&v=2#co-op) | Rise together or ease off to descend. Match pitches to stay inside the moving gate for 14 cumulative seconds. Similar levels widen the gate. |
+
+Slow Canon and Thermal Glider engage shared lift above 52 and release it
+below 48. Their match holds until the gap exceeds 11. This limits flicker.
+To check isolation, switch versions mid-round, reset one and return to the
+other. Its progress should remain. Exit demo to resume live input.
