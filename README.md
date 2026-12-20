@@ -357,7 +357,7 @@ sets through child restarts. A standalone hub stores them in memory.
 Existing baselines count as eyes open. Run `python -m unittest` to check
 independent progress, rejected data, timeouts and recovery.
 
-## Solo Practice (1.13)
+## Solo Practice (1.14)
 
 With the hub running, open [Practice](http://localhost:8876/#practice) or
 [Demo](http://localhost:8876/?demo#practice). Pick Me, a new nickname or Guest.
@@ -372,14 +372,8 @@ grows over two cumulative hours. Big Dipper uses the same time and awards a
 star every 30 accumulated seconds. Skipped days cost nothing. These visuals
 represent practice time and do not measure changes in brain structure.
 
-After a minute of clean time without a 30-second hold, Practice offers a
-work check. Anyone can also run it without a headset. Respond to stars and
-ignore rings. Three errors or a drop of two points from the mean of the last
-three to five checks suggests a break. This is an experimental rule. Use
-your own judgment about continuing work.
-
 Profiles share browser-local storage on this origin. Anyone with access to
 that browser can see summaries. Clearing site data erases progress. Guest
 and Demo skip session logging. Guest calibration still updates the shared
 headset baseline. Run `python3 smoke_practice.py` with Playwright and Chromium
-for offline scoring, profile and work check tests. It uses synthetic data.
+for offline scoring and profile tests. It uses synthetic data.

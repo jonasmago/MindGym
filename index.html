@@ -134,7 +134,6 @@
   #practice .card h2{margin:12px 0 4px;font-size:23px;letter-spacing:-.02em}
   #practice .metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin:19px 0;font-variant-numeric:tabular-nums}
   #practice .metrics b{display:block;font-size:clamp(17px,1.65vw,24px);margin-top:4px;font-weight:500}
-  #practice .divider{border:0;border-top:1px solid #ffffff20;margin:20px 0}
   .track13{height:6px;background:#263945;border-radius:6px;position:relative;margin:14px auto}
   .track13 i{display:block;height:100%;background:#85debc;border-radius:6px}
   #zoneMark{position:absolute;width:12px;height:12px;top:-3px;background:white;border-radius:100%;transform:translateX(-50%);box-shadow:0 0 12px #fff}
@@ -144,7 +143,6 @@
   .goal13{max-width:465px;margin:auto}
   #practice dialog{width:min(480px,83vw);max-height:75vh;overflow:auto;color:#e7f2f4;background:#0d1a27}
   #practice dialog::backdrop{background:#03080eca;backdrop-filter:blur(7px)}
-  #practice #stim{display:block;width:100%;height:200px;border-radius:16px;font-size:88px;color:#ffdf9c}
   #journalItems>div{padding:12px 0;border-top:1px solid #ffffff22;line-height:1.65}
   #practice .tabs{display:inline-flex;padding:3px;border:1px solid #ffffff24;border-radius:30px}
   #practice .tabs button{border:none;font-size:13px}
@@ -177,11 +175,6 @@
    <div class="track13"><i id="pzone"></i><b id="zoneMark"></b></div>
    <div class="metrics"><div><small>Clean time</small><b id="ptotal"></b></div><div><small>In range</small><b id="pin"></b></div><div><small>Best hold</small><b id="pbest"></b></div></div>
    <div class="rowline"><button class="mint" id="pstart">Start session</button><button id="pend" hidden>Finish</button><span id="pscore" class="muted"></span></div>
-   <hr class="divider">
-   <small>Work check · No headset needed</small>
-   <h2 id="pwork" aria-live="polite">Keep going or pause?</h2>
-   <p id="pwhy">Try a 30-second attention task. EEG levels alone can’t tell you how well you’re working.</p>
-   <div class="rowline"><button id="pcheck">Check attention</button><button id="pbreak">5 min break</button></div>
    <p id="pwarn" role="alert" class="warm"></p>
   </div>
  </div>
@@ -189,16 +182,9 @@
   <div class="rowline"><small id="pheading"></small><button id="pclose">Close</button></div>
   <div id="journalItems" hidden></div>
   <form id="newPerson" hidden><h2>Create a local profile</h2><p>Anyone using this browser can see these summaries. Choose Guest to leave no history.</p><input id="personName" placeholder="First name or nickname" aria-label="Profile name" maxlength="24" required><button class="mint">Create</button></form>
-  <div id="attention" hidden>
-   <h2 id="atrial">Star or ring?</h2>
-   <p>Tap the star or press Space each time you see a star. Let the rings pass. Keep this tab visible.</p>
-   <button id="stim" aria-label="Respond to star" disabled>✦</button>
-   <p id="atestmsg">15 shapes in 30 seconds. This is a quick check, not a diagnosis.</p>
-   <button class="mint" id="abegin">Begin check</button>
-  </div>
  </dialog>
 </section>
-<div id="top" class="ui"><b>MIND GYM <small>1.13</small></b></div>
+<div id="top" class="ui"><b>MIND GYM <small>1.14</small></b></div>
 <div id="links" role="status" aria-live="polite" aria-atomic="true"></div>
 <div id="hint" class="ui"></div>
 <div id="panel" class="ui">
@@ -1801,7 +1787,7 @@ function setup() {
       hint: 'Plain readout from one headset, no calibration needed. With several, pick one with the Headset button. Close your eyes for 10 seconds, or clench your teeth, and watch the numbers.' },
     { name: 'Kaleidoscope', ...full(FS_KALEIDO),
       hint: 'Team A smooths the pattern, Team B zooms and adds rings, being above rest together shifts the colour.' },
-    { name: 'Practice', practice:true, overlay:()=>practice.display(), hint:'Grow your own tree or night sky across sessions. Check your attention in 30 seconds, even without a headset.' },
+    { name: 'Practice', practice:true, overlay:()=>practice.display(), hint:'Grow your own tree or night sky across sessions.' },
     { name: 'Co-op', pair: true, coop: true, step: stepCoop, overlay: drawCoop,
       hint: 'Choose a game below. Try Demo without headsets or calibrate to play together. Sound gives eyes-closed feedback.' },
   ];
@@ -2621,8 +2607,8 @@ const practice=(()=>{
   });
   let user='me', people={me:'Me'}, records=[], current=null, summary=null, paused=false;
   let lastStamp=null, priorIn=false, hold=0, value=null, sky=false, demo=false, demoAt=0;
-  let breakUntil=0, trial=null, lastDraw=0, owner={}, sessionDays=new Set(), earned=0;
-  let active=false, checkPrompt=false, lastWrite=0;
+  let lastDraw=0, owner={}, sessionDays=new Set(), earned=0;
+  let active=false, lastWrite=0;
   function warn(){text('pwarn','Local storage unavailable. Keep this tab open.');}
   function read(key, fallback) {
     try {return JSON.parse(localStorage.getItem(prefix+key))??fallback;} catch {warn();return fallback;}
@@ -2665,25 +2651,16 @@ const practice=(()=>{
       current=null;paused=false;clearHold();
       if(user!==guest && !demo)load();
     }
-    if(checkPrompt)resetWork();
-    checkPrompt=false;
     if(active)document.title='Practice — Mind Gym';
   }
-  function resetWork(){
-    $('pwork').className='';
-    text('pwork','Keep going or pause?');
-    text('pwhy','Try a 30-second attention task. EEG levels alone can’t tell you how well you’re working.');
-    breakUntil=0; text('pbreak','5 min break');
-  }
   function switchUser(id) {
-    finish();value=null; if(id===guest)guestVisit=uid(); user=id; summary=null; resetWork();profiles();load();
+    finish();value=null; if(id===guest)guestVisit=uid(); user=id; summary=null; profiles();load();
   }
   function modal(id,title) {
-    for (const view of ['attention','journalItems','newPerson']) $(view).hidden=id!==view;
+    for (const view of ['journalItems','newPerson']) $(view).hidden=id!==view;
     text('pheading',title);dialog.showModal();
   }
   $('pclose').onclick=()=>dialog.close();
-  dialog.onclose=()=>{trial=null;};
   $('puser').onchange=e=>{
     if(e.target.value==='add'){
       e.target.value=user;
@@ -2731,8 +2708,8 @@ const practice=(()=>{
     return '';
   }
   function start(){
-    if(problem()||breakUntil)return;
-    summary=null;paused=false;clearHold();checkPrompt=false;
+    if(problem())return;
+    summary=null;paused=false;clearHold();
     current={id:uid(),start:Date.now(),name:players[0]?.name,marker:markerEl.value,eyes,
       zone:$('ptarget').value,clean:0,inside:0,best:0,days:{}};
   }
@@ -2748,7 +2725,7 @@ const practice=(()=>{
   $('ptree').onclick=()=>sky=false;
   $('psky').onclick=()=>sky=true;
   function setDemo(on){
-    finish(); demo=on;summary=null;resetWork();demoAt=performance.now();
+    finish(); demo=on;summary=null;demoAt=performance.now();
     const url=new URL(location.href);
     if(on)url.searchParams.set('demo','1');else url.searchParams.delete('demo');
     history.replaceState(null,'',url);setSimMode(on?'demo':'off');
@@ -2769,12 +2746,6 @@ const practice=(()=>{
       current.days[date]=(current.days[date]||0)+dt;
     } else hold=0;
     priorIn=inside;
-    if(hold>=30)current.lastSuccess=current.clean;
-    if(!checkPrompt && current.clean-(current.lastSuccess||0)>=60) {
-      checkPrompt=true;
-      document.title='Check in? · Practice — Mind Gym';
-    }
-    if(checkPrompt && hold>=30){checkPrompt=false;resetWork();document.title='Practice — Mind Gym';}
     if(Date.now()-lastWrite>5000)persist();
   }
   function packet(cal){
@@ -2800,76 +2771,7 @@ const practice=(()=>{
     if(owner[key]===pendingOwner)return;
     owner[key]=pendingOwner;save('owners',owner);
   }
-  // A separate behavioral check. The EEG score never determines a work recommendation.
-  $('pbreak').onclick=()=>{
-    if(breakUntil){resetWork();document.title='Practice — Mind Gym';return;}
-    if(current){pause();current.lastSuccess=current.clean;}
-    checkPrompt=false;
-    breakUntil=Date.now()+300000;text('pbreak','End break');
-    text('pwhy','Look away from the screen. Come back when you feel ready.');
-  };
-  $('pcheck').onclick=()=>{
-    if(current)pause();
-    text('atrial','Star or ring?');text('stim','✦');$('stim').disabled=true;
-    $('abegin').hidden=false;text('atestmsg','15 shapes in 30 seconds. This is a quick check, not a diagnosis.');
-    modal('attention','Work check');
-  };
-  $('abegin').onclick=()=>{
-    const order=Array.from({length:15},(_,i)=>i<10);
-    for(let i=14;i>0;i--){const j=Math.floor(Math.random()*(i+1));[order[i],order[j]]=[order[j],order[i]];}
-    trial={order,start:performance.now(),index:-1,taps:new Set()};
-    $('abegin').hidden=true;$('stim').disabled=false;
-    text('atestmsg','One response per star. The shape disappears after you tap.');
-    tickTrial();
-  };
-  function tap(){
-    if(!trial || trial.index<0 || trial.blank || trial.taps.has(trial.index))return;
-    trial.taps.add(trial.index); text('stim','·');
-  }
-  $('stim').onclick=tap;
-  dialog.addEventListener('keydown',e=>{
-    if(e.code==='Space' && trial){e.preventDefault();if(!e.repeat)tap();}
-    e.stopPropagation();
-  });
-  function tickTrial(){
-    if(!trial)return;
-    const elapsed=performance.now()-trial.start, index=Math.floor(elapsed/2000);
-    if(index>=15){
-      const {order,taps}=trial;
-      const misses=order.filter((v,i)=>v&&!taps.has(i)).length;
-      const falseHits=order.filter((v,i)=>!v&&taps.has(i)).length;
-      const correct=15-misses-falseHits;
-      const prior=records.filter(r=>r.check).slice(0,5);
-      const avg=prior.reduce((sum,r)=>sum+r.correct,0)/prior.length;
-      const rest=correct<=12 || (prior.length>=3 && correct<=avg-2);
-      trial=null;dialog.close();checkPrompt=false;
-      if(current)current.lastSuccess=current.clean;
-      document.title=(rest?'Break suggested':'Check complete')+' · Practice — Mind Gym';
-      text('pwork',rest?'Consider a short break':'Keep going if you feel ready');
-      $('pwork').className=rest?'warm':'good';
-      text('pwhy',correct+'/15 correct · '+misses+' missed · '+falseHits+' false taps. '+
-        (prior.length>=3?'Recent average '+avg.toFixed(1)+'/15. ':'')+'Suggestion after 3 errors or a 2-point drop. Use your judgment.');
-      if(!demo && user!==guest){
-        save('log.'+user+'.'+uid(),{check:true,start:Date.now(),correct,misses,falseHits});
-        if(!current)load();
-        else records.unshift({check:true,start:Date.now(),correct,misses,falseHits});
-      }
-      return;
-    }
-    trial.index=index; trial.blank=elapsed%2000>=1700;
-    text('atrial',Math.ceil((30000-elapsed)/1000)+' seconds left');
-    text('stim',trial.blank?'':trial.taps.has(index)?'·':trial.order[index]?'✦':'○');
-    $('stim').style.color=trial.order[index]?'#ffdf9c':'#9ab7d0';
-  }
-  document.addEventListener('visibilitychange',()=>{
-    if(document.hidden && trial){
-      trial=null;$('abegin').hidden=false;$('stim').disabled=true;text('stim','·');
-      text('atrial','Check interrupted');text('atestmsg','No score saved. Restart when ready.');
-    }
-  });
   addEventListener('pagehide',persist);
-  // Background tabs may stop drawing. Keep the break timer visible in the browser tab.
-  setInterval(()=>{if(active && document.hidden && breakUntil)display();},1000);
   function paint(total,t,inRange){
     const g=$('gardenArt').getContext('2d');
     g.setTransform(2,0,0,2,0,0);g.clearRect(0,0,600,420);
@@ -2950,7 +2852,6 @@ const practice=(()=>{
   }
   function display(){
     if(!active)return;
-    tickTrial();
     const now=performance.now();
     if(now-lastDraw<60)return;
     lastDraw=now;
@@ -2963,7 +2864,6 @@ const practice=(()=>{
     const total=(demo?1120:earned)+((current||demo||user===guest)?inside:0);
     const days=new Set([...sessionDays,...Object.keys(current?.days||{})]).size;
     const [lo,hi]=zones[$('ptarget').value], issue=problem();
-    $('pcheck').disabled=!!breakUntil;
     $('ptry').disabled=!!current && !demo;
     const ok=value!=null && !issue && value>=lo && value<=hi;
     text('pprivacy',demo?'Demo · Sample growth. Nothing saved.':user===guest?'Guest · No saved history.':'Saved in this browser · Shared device, no password.');
@@ -2986,29 +2886,16 @@ const practice=(()=>{
     text('ptotal',clock(clean));text('pin',clock(inside));text('pbest',clock(run?.best||0));
     text('pscore',clean?Math.round(100*inside/clean)+'% in range':'');
     $('pend').hidden=!current;
-    $('pstart').disabled=(!current||paused) && (!!issue||!!breakUntil);
+    $('pstart').disabled=(!current||paused) && !!issue;
     text('pstart',current?(paused?'Resume':'Pause'):'Start session');
     $('puser').disabled=!!current||demo;
     $('pjournal').disabled=!!current||demo||user===guest;
     $('ptarget').disabled=!!current;
-    if(breakUntil){
-      if(breakUntil<=Date.now()){
-        document.title='Break complete · Practice — Mind Gym';
-        resetWork();text('pwork','Break complete');
-      }else {
-        const countdown=clock(Math.ceil((breakUntil-Date.now())/1000));
-        text('pwork','Break · '+countdown);
-        const title=countdown+' break · Practice — Mind Gym';
-        if(document.title!==title)document.title=title;
-      }
-    }else if(checkPrompt && !paused){
-      text('pwork','Time to check in?');text('pwhy','No 30-second hold in the last minute. Try the attention check if work feels harder.');
-    }
   }
   function enter(enabled){
     if(enabled===active)return;
     active=enabled;root.hidden=!enabled;document.body.classList.toggle('practicing',enabled);
-    if(!enabled){finish();if(dialog.open)dialog.close();demo=false;summary=null;resetWork();return;}
+    if(!enabled){finish();if(dialog.open)dialog.close();demo=false;summary=null;return;}
     people=read('people',{me:'Me'});owner=read('owners',{});profiles();load();
     if(simMode!=='off')setSimMode('off');
   }

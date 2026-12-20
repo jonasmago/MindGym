@@ -62,34 +62,15 @@ def test_practice():
         ev('feed(63)')
         click('#pstart')
         ev("for(let i=0;i<=244;i++)feed(64+i/4,.85)")
-        page.wait_for_function("document.querySelector('#pwork').textContent.includes('check in')")
+        page.wait_for_function("document.querySelector('#ptotal').textContent === '1:01'")
+        assert page.title() == 'Practice — Mind Gym'
+        assert not page.locator('#pwork, #pbreak, #pcheck, #attention').count()
         click('#pend')
         page.select_option('#puser', 'me')
         page.select_option('#puser', 'guest')
         ev('feed(130)')
         page.wait_for_function("document.querySelector('#pcue').textContent.includes('Calibrate')")
 
-        def check(perfect):
-            click('#pcheck')
-            click('#abegin')
-            ev("""perfect=>{
-              const original=performance.now.bind(performance), start=original();
-              try {
-                for(let i=0;i<=15;i++){
-                  performance.now=()=>start+i*2000+150;
-                  practice.display();
-                  if(perfect && $('stim').textContent==='✦')$('stim').click();
-                }
-              } finally {performance.now=()=>original()+30300;}
-            }""", perfect)
-
-        check(True)
-        assert 'Keep going' in page.inner_text('#pwork'), page.inner_text('#pwhy')
-        check(False)
-        assert 'break' in page.inner_text('#pwork')
-        click('#pbreak')
-        page.wait_for_function("document.title.includes('break')")
-        click('#pbreak')
         click('#ptry')
         page.wait_for_timeout(500)
         click('#ptry')
