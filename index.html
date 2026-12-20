@@ -99,7 +99,7 @@
 <canvas id="c"></canvas>
 <canvas id="o" style="display:none"></canvas>
 <div class="hud" id="hl"></div><div class="hud" id="hr"></div><div class="hud" id="hc"></div><div class="hud" id="hb"></div>
-<div id="top" class="ui"><b>MIND GYM <small>1.8.1</small></b></div>
+<div id="top" class="ui"><b>MIND GYM <small>1.8.2</small></b></div>
 <div id="links" role="status" aria-live="polite" aria-atomic="true"></div>
 <div id="hint" class="ui"></div>
 <div id="panel" class="ui">
@@ -249,7 +249,15 @@ $('playMode').onclick = () => openMenu($('playMode'), [
     on: soloName === p.name, pick: () => choosePlayer(p.name)
   }))
 ]);
-const aliases = new Map();
+const aliases = new Map(), hardware = new Map();
+function bandDetails(name) {
+  if (!hardware.has(name)) {
+    let value;
+    try { value = JSON.parse(localStorage.getItem('hardware:' + name)); } catch {}
+    hardware.set(name, value || {});
+  }
+  return hardware.get(name);
+}
 function shortName(n) {
   if (!n) return '';
   if (!aliases.has(n)) {
@@ -285,7 +293,8 @@ function connectionLabels() {
   if (!names.length) return [['lost', 'Searching automatically for headset streams']];
   return names.map(name => {
     const p = availablePlayers.find(v => v.name === name);
-    const label = shortName(name);
+    const {color, connector} = bandDetails(name);
+    const label = [shortName(name), color, connector].filter(Boolean).join(' · ');
     const reading = batteries[name];
     const percent = reading?.percent;
     const old = !p || !reading?.fresh;
@@ -329,14 +338,30 @@ $('bands').onclick = () => openMenu($('bands'), [], menu => {
   const guide = document.createElement('div'); guide.className = 'guide';
   guide.textContent = 'Battery shows the latest charge. “Last” means the reading is stale. A dash means unavailable. ✓ usable · × check fit';
   menu.append(guide);
-  const rows = availablePlayers.map((p,i) => {
+  const devices = [...availablePlayers];
+  for (const name of expected) {
+    if (!devices.some(p => p.name === name)) devices.push({name});
+  }
+  const rows = devices.map((p,i) => {
     const label = document.createElement('label'), input = document.createElement('input');
-    label.textContent = (soloName && simMode === 'off' ? (soloName === p.name ? 'Solo' : 'Standby') : i % 2 ? 'Right' : 'Left') + ' · ' + p.name.replace(/^Muse-EEG \((.{4}).+(.{4})\)$/, '$1…$2');
+    label.textContent = !availablePlayers.includes(p) ? shortName(p.name) : (soloName && simMode === 'off' ? (soloName === p.name ? 'Solo' : 'Standby') : i % 2 ? 'Right' : 'Left') + ' · ' + p.name.replace(/^Muse-EEG \((.{4}).+(.{4})\)$/, '$1…$2');
     input.type = 'text'; input.maxLength = 16; input.value = shortName(p.name);
     label.append(input);
     const info = document.createElement('div'); info.className = 'guide';
-    menu.append(label,info);
-    return {name:p.name,input,info};
+    menu.append(label);
+    function field(key, title, hint) {
+      const wrap = document.createElement('label'), edit = document.createElement('input');
+      wrap.textContent = title;
+      edit.type = 'text'; edit.maxLength = 16; edit.placeholder = hint;
+      edit.value = bandDetails(p.name)[key] || '';
+      edit.setAttribute('aria-label', shortName(p.name) + ' ' + title);
+      wrap.append(edit); menu.append(wrap);
+      return edit;
+    }
+    const color = field('color', 'Color', 'Silver, Black…');
+    const connector = field('connector', 'Connector', 'USB-C, Micro USB…');
+    menu.append(info);
+    return {name:p.name,input,info,color,connector};
   });
   menu.refresh = () => {
     for (const row of rows) {
@@ -346,17 +371,25 @@ $('bands').onclick = () => openMenu($('bands'), [], menu => {
     }
   };
   menu.refresh();
-  const save = document.createElement('button'); save.textContent = rows.length ? 'Save names' : 'Searching for headset streams';
+  const save = document.createElement('button'); save.textContent = rows.length ? 'Save headset details' : 'Searching for headset streams';
   save.disabled = !rows.length;
   save.onclick = () => {
     const values = rows.map(r => r.input.value.trim());
     if (values.includes('') || new Set(values).size !== values.length) {
       guide.textContent = 'Give each headset a different name.'; return;
     }
-    rows.forEach(({name},i) => {
-      aliases.set(name,values[i]);
-      try { localStorage.setItem('band:' + name,values[i]); } catch {}
-    });
+    try {
+      rows.forEach(({name,color,connector},i) => {
+        const details = {color:color.value.trim(), connector:connector.value.trim()};
+        localStorage.setItem('hardware:' + name, JSON.stringify(details));
+        localStorage.setItem('band:' + name,values[i]);
+        hardware.set(name, details);
+        aliases.set(name,values[i]);
+      });
+    } catch {
+      guide.textContent = 'Could not save headset details in this browser.'; return;
+    }
+    showConnections();
     closeMenu();
   };
   menu.append(save);

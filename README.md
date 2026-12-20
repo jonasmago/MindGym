@@ -277,3 +277,10 @@ For OpenMuse devices that only report charge at startup, a launcher can call
 `muse_charge.stream(command, address)` with an unbuffered OpenMuse command.
 The hub uses that local reading until newer telemetry arrives. It marks readings
 older than 75 seconds as Last. Run `python -m unittest test_battery` to check recovery.
+
+### Headset details (1.8.2)
+
+Open Headsets to edit the name, color and connector for each stream, even after
+it disconnects. Choose Save headset details and reload to verify the labels.
+The browser stores them under the full stream name for this site and profile.
+Use the same hub address and port to see them again.
