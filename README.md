@@ -218,16 +218,33 @@ keyed by channel count.
   Muse. Expect to adjust `MIN_SD`, `MAX_SD` and the marker `RANGES` in `hub.py`.
 - LZC is an uncalibrated placeholder.
 
-## Co-op · Big Dipper (1.6)
+## Co-op games (1.7)
 
-Open [Co-op](http://localhost:8765/#co-op), select Auto in Players, fit both
-headsets and calibrate. Each bar's white tick marks that player's resting
-level. Every two seconds you spend above rest together lights a star. You
-can take breaks. Poor contact and disconnects pause the clock. With more
-than two players the bars show team averages, but everyone must rise above
-rest. Light all seven stars to win. Reset game, changing the marker or
-switching simulation modes starts a new round.
+Open [Co-op](http://localhost:8765/#co-op) and use the bottom-left game
+menu. Choose **Demo** for two automatic players, or open the links below.
+Demo runs in the browser, loops after each win and keeps live scores separate.
+**Exit demo** returns to live input. Use Auto in Players, fit both headsets
+and calibrate. The white ticks mark each player's resting level.
 
-For a smoke test, open [Cursor mode](http://localhost:8765/?simulate=cursor#co-op).
-Move to the upper right to charge, then to the upper left to pause. Return
-to the upper right to finish, then check that Reset game clears all stars.
+| Game demo | How to score |
+| --- | --- |
+| [Big Dipper](http://localhost:8765/?demo&game=dipper#co-op) | Light a star every two cumulative seconds above rest together. |
+| [Duet](http://localhost:8765/?demo&game=duet#co-op) | Each marker plays a voice. Rise together to add harmony. |
+| [Tree of Life](http://localhost:8765/?demo&game=tree#co-op) | The left player grows roots and the right grows branches. Together they grow blossoms. |
+| [Telepathy](http://localhost:8765/?demo&game=match#co-op) | Keep the displayed marker levels within ten points, even below rest. This compares levels, not thoughts. |
+| [Resonance Hoop](http://localhost:8765/?demo&game=hoop#co-op) | Rise above rest together to lift the ball. Match within ten points for a boost. Gravity lets it drift down during dips. |
+
+Each game needs 14 seconds of shared progress. A hoop boost multiplies
+progress by 1.8. Poor contact and disconnects freeze play even with gravity.
+For larger groups the meters show team averages. Everyone must exceed rest
+for shared elevation. Switching games preserves progress within the tab.
+Reset game clears one game. Changing the marker clears all games.
+
+Select **Sound → Tones** for left and right feedback, a shared tone during
+progress and milestone chimes. Compass adds taps. Choosing Duet from the
+menu turns sound on. Direct links start silent until you enable sound.
+
+For a smoke test open [Cursor mode](http://localhost:8765/?simulate=cursor#co-op).
+Move to the upper right to charge, then upper left to pause. Test gravity
+in Hoop. Match the levels in Telepathy by moving along the diagonal from
+bottom left to top right. Check the win, reset and demo controls.

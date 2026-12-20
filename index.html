@@ -96,10 +96,13 @@
 <canvas id="c"></canvas>
 <canvas id="o" style="display:none"></canvas>
 <div class="hud" id="hl"></div><div class="hud" id="hr"></div><div class="hud" id="hc"></div><div class="hud" id="hb"></div>
-<div id="top" class="ui"><b>MIND GYM <small>1.6</small></b></div>
+<div id="top" class="ui"><b>MIND GYM <small>1.7</small></b></div>
 <div id="links" role="status" aria-live="polite" aria-atomic="true"></div>
 <div id="hint" class="ui"></div>
 <div id="panel" class="ui">
+  <button id="game" hidden></button>
+  <button id="demo" hidden></button>
+  <button id="fall" hidden></button>
   <label><span class="lbl">Marker</span>
     <select id="marker">
       <option value="alpha">Alpha power</option>
@@ -454,7 +457,7 @@ function onData(d) {
   if (stale.length) statusEl.textContent += ` · not answering: ${stale.map(shortName).join(', ')}`;
   statusEl.title = statusEl.textContent;
   calBtn.textContent = nCal ? 'Recalibrate' : 'Calibrate';
-  calReset.hidden = !nCal;
+  calReset.hidden = !nCal || simMode==='demo';
   if (d.sim) {
     if (simSliders.length !== d.sim.alpha.length) buildSim(d.sim);
     if (d.sim.auto) { simSliders.forEach((s, i) => s.value = d.sim.alpha[i]); couplingEl.value = d.sim.coupling; }
@@ -474,11 +477,19 @@ connect();
 let simMode = 'off', pointer = [.5, .5], lastDrive = 0;
 setInterval(showConnections, 500); // Also detect a stalled socket without a close event.
 function sendSimulate() {
-  send({ type: 'simulate', on: simMode !== 'off', drive: simMode === 'cursor' ? [pointer[0], pointer[1]] : null });
+  send({ type: 'simulate', on: ['random','cursor'].includes(simMode), drive: simMode === 'cursor' ? [pointer[0], pointer[1]] : null });
 }
 function setSimMode(v) {
-  simMode = v; sharedTime = 0; resetGame(); pairSeen = -1e9;
-  $('simBtn').textContent = 'Simulate: ' + { off: 'Off', random: 'Random', cursor: 'Cursor' }[v] + ' ▾';
+  if (v===simMode) return;
+  if (v==='demo') savedRounds=simMode==='off' ? rounds : {};
+  rounds=simMode==='demo' && v==='off' ? savedRounds : {};
+  if (v==='off') {
+    // Wait for a fresh live packet before using any values from the last demo frame.
+    lastPacket=-Infinity;
+    T.a=T.b=T.sync=0;
+  }
+  simMode = v; syncGameURL(); refreshGame(); resetGame(); pairSeen = -1e9;
+  $('simBtn').textContent = 'Simulate: ' + { off: 'Off', demo: 'Demo', random: 'Random', cursor: 'Cursor' }[v] + ' ▾';
   $('simBtn').classList.toggle('on', v !== 'off');
   sendSimulate();
 }
@@ -487,7 +498,11 @@ addEventListener('pointermove', e => {
   if (simMode === 'cursor' && performance.now() - lastDrive > 120) { lastDrive = performance.now(); sendSimulate(); }
 });
 function updateSignal(t) {
-  if (simMode === 'cursor') {
+  if (simMode==='demo') {
+    T.a=.62+.24*Math.sin(t*1.32);
+    T.b=.63+.23*Math.sin(t*1.32+1.2*Math.cos(t*.45));
+    T.sync=Math.max(0,2*Math.min(T.a,T.b)-1);
+  } else if (simMode === 'cursor') {
     T.a = pointer[0]; T.b = pointer[1]; T.sync = (pointer[0] + pointer[1]) / 2;
   } else if (simMode === 'random') {  // also when there is no hub, so the page still shows something
     T.a = .5 + .45 * Math.sin(t * .23) * Math.cos(t * .071 + 1);
@@ -710,9 +725,10 @@ function chime(pan) {
 const swell = v => Math.min(1, Math.max(0, (v - .5) / .4)) ** 1.5;
 // Compass uses pitch as well as stereo so a single speaker still conveys direction.
 let soundMode = 'Off', nextBeat = 0, volume = .42;
-function strike(hz, pan, gain, duration) {
+function strike(hz, pan, gain, duration, type='sine') {
+
   const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain(), p = actx.createStereoPanner();
-  o.frequency.value = hz; p.pan.value = pan;
+  o.type=type; o.frequency.value = hz; p.pan.value = pan;
   g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(gain,t+.012);
   g.gain.exponentialRampToValueAtTime(.0001,t+duration);
   o.connect(g).connect(p).connect(snd.n.out); o.start(t); o.stop(t+duration+.01);
@@ -729,10 +745,11 @@ function updateSound() {
   if (!snd.n || now < snd.next) return;
   snd.next = now + 50;
   const t = actx.currentTime, set = (param, v, tc = .12) => param.setTargetAtTime(v, t, tc);
-  const playing = snd.on && !document.hidden && !m.overlay && !missingSignal() &&
+  const playing = snd.on && !document.hidden && (!m.overlay || m.coop) && !missingSignal() &&
     (simMode !== 'off' || (!calibrating && !(m.tug && tugPause) && !(m.pair && syncPause())));
   const {out,a,b,orb} = snd.n;
   set(out.gain, playing ? volume : 0, .035);
+  if (m.coop) { if (playing) coopAudio(t,set); return; }
   const classic = soundMode === 'Tones', x = Math.max(-1, Math.min(1, U.PX));
   // The Brain and Network views render one stream, even in paired play.
   const focused = m.brain && simMode === 'off' && players.find(p => p.name === BR.info?.headset);
@@ -771,7 +788,11 @@ function selectSound(name) {
 $('tugSound').onclick = () => {
   const tug = modes[mode].tug, one = modes[mode].pair || modes[mode].brain || single;
   const source = modes[mode].pair ? 'Together level' : modes[mode].brain ? 'Displayed headset marker' : single ? 'Your marker' : 'Left and right markers';
-  const options = [
+  const options = modes[mode].coop ? [
+    ['Off','Mute feedback.'],
+    ['Tones','Left and right tones follow each player. A shared tone marks progress.'],
+    ['Compass','Add bright taps while scoring and low taps while waiting.']
+  ] : [
     ['Off', 'Mute feedback.'],
     ['Tones', tug ? 'Original mix. Each side swells above rest. The hum follows the orb and rises near either goal.' :
       source + (one ? ' controls loudness. ' : ' control loudness. ') + (one ? 'Listen in the center.' : 'Low tone left, high tone right.')],
@@ -803,15 +824,163 @@ function resetGame() {
   U.PX = bv = flash = score[0] = score[1] = 0;
   S.a = T.a; S.b = T.b;
 }
-markerEl.addEventListener('change', () => { sharedTime = 0; resetGame(); });
+markerEl.addEventListener('change', () => { rounds = {}; savedRounds = {}; resetGame(); });
 // The seven stars of the Big Dipper, in drawing order.
 const dipper = [[-.45,-.12],[-.31,-.10],[-.19,-.01],[-.04,.01],[.04,.19],[.31,.16],[.41,-.06]];
 const secondsPerStar = 2;
-let sharedTime = 0;
+const games = {
+  dipper: ['Big Dipper', 'Rise above rest together for two seconds per star.'],
+  duet: ['Duet', 'Raise each voice above rest. Play together to build a chord.'],
+  tree: ['Tree of Life', 'Left grows roots. Right grows branches. Rise together to bloom.'],
+  match: ['Telepathy', 'Keep your marker levels within 10 points of each other.'],
+  hoop: ['Resonance Hoop', 'Lift together above rest. Match within 10 points to boost.']
+};
+let game = 'dipper', rounds = {}, savedRounds, fall = false, beat = 0;
+function round() {
+  return rounds[game] ??= {time:0, roots:0, branches:0, finish:0};
+}
+function syncGameURL() {
+  const url=new URL(location.href);
+  if (modes[mode]?.coop) url.searchParams.set('game',game);
+  else url.searchParams.delete('game');
+  if (simMode==='demo') url.searchParams.set('demo','1');
+  else url.searchParams.delete('demo');
+  if (['cursor','random'].includes(simMode)) url.searchParams.set('simulate',simMode);
+  else url.searchParams.delete('simulate');
+  if (url.href!==location.href) history.replaceState(null,'',url);
+}
+function refreshGame() {
+  calBtn.hidden=simMode==='demo';
+  if (calBtn.hidden) calReset.hidden=true;
+  const demo = simMode === 'demo';
+  $('game').hidden = $('demo').hidden = !modes[mode]?.coop;
+  $('fall').hidden = !modes[mode]?.coop || game !== 'hoop';
+  $('fall').textContent = fall ? 'Gravity · On' : 'Gravity · Off';
+  $('game').textContent = games[game][0] + ' ▾';
+  $('demo').textContent = demo ? 'Exit demo' : '▶ Demo';
+  $('demo').classList.toggle('on',demo);
+  if (modes[mode]?.coop) document.title = games[game][0] + (demo ? ' demo' : '') + ' · Co-op — Mind Gym';
+}
+$('game').onclick = () => openMenu($('game'),Object.entries(games).map(([key,[label,help]]) => ({
+  label,help,on:key===game,pick:()=> {
+    game=key; syncGameURL();
+    if (game==='duet' && !snd.on) selectSound('Tones');
+    refreshGame();
+  }
+})));
+$('fall').onclick = () => { fall=!fall; refreshGame(); };
+$('demo').onclick = () => setSimMode(simMode==='demo' ? 'off' : 'demo');
+function coopSignal() {
+  const gap = Math.abs(Math.round(T.a*100)-Math.round(T.b*100))/100;
+  const high = simMode === 'off' ? together.level>0 : Math.min(T.a,T.b)>.5;
+  return {gap, high, active: game==='match' ? gap<=.1 : high};
+}
 function stepCoop(dt) {
   if (document.hidden || syncPause()) return;
-  const above = simMode === 'off' ? together.level > 0 : Math.min(T.a,T.b) > .5;
-  if (above) sharedTime = Math.min(dipper.length * secondsPerStar, sharedTime + dt);
+  const r=round(), {active,gap}=coopSignal();
+  if (r.time>=14) {
+    r.finish+=dt;
+    if (simMode==='demo' && r.finish>3) delete rounds[game];
+    return;
+  }
+  if (game==='tree') {
+    if (T.a>.5) r.roots=Math.min(1,r.roots+dt/7);
+    if (T.b>.5) r.branches=Math.min(1,r.branches+dt/7);
+  }
+  const before=r.time;
+  const rate=active ? (game==='hoop' && gap<=.1 ? 1.8 : 1) : (game==='hoop' && fall ? -.45 : 0);
+  r.time=Math.min(14,Math.max(0,r.time+dt*rate));
+  if (r.time===14) chime(0);
+  else if (snd.on && snd.n && Math.floor(r.time/2)>Math.floor(before/2))
+    strike([392,440,493.88,587.33,659.25,784][Math.floor(r.time/2)-1],0,.28,1.2);
+}
+function coopAudio(t,set) {
+  const {a,b,orb}=snd.n, {active,gap}=coopSignal();
+  set(a.p.pan,-.8); set(b.p.pan,.8); set(orb.p.pan,0);
+  set(a.g.gain,.025+.24*S.a); set(b.g.gain,.025+.24*S.b);
+  set(orb.oscs[0].frequency,game==='hoop' ? 196*2**(round().time/14) : 392);
+  set(orb.g.gain,active ? .10 : 0);
+  if (t<beat || round().time>=14) return;
+  beat=t+(game==='match' ? .24+gap : .44);
+  if (game==='duet') {
+    const k=Math.floor(round().time/2);
+    const notes=[196,246.94,293.66,392,440,493.88,587.33,784];
+    strike(notes[Math.round(T.a*4)],-.7,.18,.85);
+    strike(notes[3+Math.round(T.b*4)],.7,.15,.65,'triangle');
+    if (active) strike(notes[k]*2,0,.13,1.1);
+  }
+  if (soundMode==='Compass' || game==='match') {
+    strike(active ? 784 : 392,0,.12,.28);
+  }
+}
+function drawScene(g,r,dot,gold) {
+  // Local coordinates span 1000 by 340, centered at the origin.
+  const f=r.time/14, t=performance.now()/1000, cyan='#65e5eb', rose='#ffa5bc';
+  const {gap,active}=coopSignal();
+  const glow=(x,y,s,c)=>{
+    g.shadowColor=c; g.shadowBlur=18; dot(x,y,s,c); g.shadowBlur=0;
+  };
+  const line=(a,b,c,d,width,color)=>{
+    g.lineWidth=width; g.strokeStyle=color; g.beginPath(); g.moveTo(a,b); g.lineTo(c,d); g.stroke();
+  };
+  g.lineCap='round';
+  if (game==='tree') {
+    line(-310,60,310,60,1,'#689ea9');
+    function grow(x,y,angle,length,depth,amount,root) {
+      if (amount<=0) return;
+      const len=length*Math.min(1,amount);
+      const u=x+Math.sin(angle)*len,v=y-Math.cos(angle)*len;
+      line(x,y,u,v,1+depth**1.55,root ? '#66bebd' : '#97d9b1');
+      if (!depth) {
+        if (!root) {
+          dot(u,v,7,'#89e8be88');
+          if (f>=(Math.sin(u*43)+1)/2) glow(u,v,3+4*f,Math.sin(v)>0 ? gold : rose);
+        }
+        return;
+      }
+      for (const sign of [-1,1]) grow(u,v,angle+sign*(root ? .64 : .52),length*.78,depth-1,amount-1,root);
+    }
+    grow(0,60,0,61,6,1+6*r.branches,false);
+    grow(0,60,Math.PI,32,5,1+5*r.roots,true);
+  } else if (game==='hoop') {
+    const y=129-283*f;
+    for (let i=0;i<=14;i++) {
+      const v=129-i*20;
+      for (const sign of [-1,1]) dot(sign*107,v,3,i<=r.time ? gold : '#577492');
+    }
+    const rim=start=>{
+      g.strokeStyle=gold; g.lineWidth=8; g.beginPath();
+      g.ellipse(0,-103,82,18,0,start,start+Math.PI);g.stroke();
+    };
+    rim(Math.PI);
+    for (const sign of [-1,1]) {
+      const color=sign<0 ? cyan : rose, level=sign<0 ? T.a : T.b;
+      for(let i=0;i<30;i++) {
+        const p=(i/30+t*.46)%1;
+        dot(sign*350*(1-p),145+(y-145)*p-40*Math.sin(Math.PI*p),1+level*4,color);
+      }
+    }
+    glow(0,y,29,active ? gold : '#9bb7db'); dot(-9,y-10,8,'#ffffff99');
+    rim(0);
+  } else if (game==='match') {
+    for(const [level,color,sign] of [[T.a,cyan,-1],[T.b,rose,1]]) {
+      const x=(level-.5)*760;
+      for(let i=1;i<=5;i++) {
+        g.strokeStyle=color+'66'; g.lineWidth=2;
+        g.beginPath(); g.arc(x,0,24+i*19+Math.sin(t*3)*6,0,Math.PI*2); g.stroke();
+      }
+      glow(x,sign*13,18,color);
+    }
+    if (active) glow(((T.a+T.b)/2-.5)*760,0,12,gold);
+  } else {
+    for(const [v,sign,color] of [[T.a,-1,cyan],[T.b,1,rose]]) {
+      for(let i=0;i<48;i++) {
+        const u=i/48, amp=4+v*135*Math.sin(Math.PI*u)*(.65+.35*Math.sin(t*5-i*.38));
+        line(sign*(28+i*9),-amp,sign*(28+i*9),amp,5,color);
+      }
+    }
+    glow(0,0,active ? 16+5*Math.sin(t*7) : 7,active ? gold : '#64819b');
+  }
 }
 function drawCoop() {
   const w = innerWidth, h = innerHeight, d = Math.min(devicePixelRatio || 1, 2);
@@ -830,42 +999,55 @@ function drawCoop() {
   for (let i=1; i<=480; i++) {
     dot(w*(i*.618034%1),h*(i*.414214%1),.45+i%4*.23,'#bbdaff55');
   }
-  const progress = sharedTime/secondsPerStar, count = Math.floor(progress);
+  const r=round(), progress = r.time/secondsPerStar, count = Math.floor(progress);
   const won = count === dipper.length, pause = syncPause();
   const gold = '#ffe09c', white = '#edf6ff', dim = '#99b2d3';
-  const points = dipper.map(([a,b]) => [x+a*size,y+b*size]);
-  g.lineWidth = 2;
-  points.forEach((point,i) => {
-    // Close the bowl from the last star back to the fourth.
-    const from = i ? points[i-1] : points[3];
-    g.strokeStyle = (i ? i<count : won) ? gold : '#476085';
-    g.beginPath(); g.moveTo(...from); g.lineTo(...(i ? point : points[6])); g.stroke();
-  });
-  points.forEach(([a,b],i) => {
-    g.shadowColor = gold; g.shadowBlur = i<count ? 22 : 0;
-    dot(a,b,i<count ? 9 : 5,i<count ? gold : dim);
-    g.shadowBlur = 0;
-    if (i !== count) return;
-    dot(a,b,22,'#ffdb861a');
-    g.lineWidth = 4; g.strokeStyle = gold;
-    g.beginPath(); g.arc(a,b,19,-Math.PI/2,(progress-count-.25)*2*Math.PI); g.stroke();
-  });
+  if (game==='dipper') {
+    const points = dipper.map(([a,b]) => [x+a*size,y+b*size]);
+    g.lineWidth = 2;
+    points.forEach((point,i) => {
+      // Close the bowl from the last star back to the fourth.
+      const from = i ? points[i-1] : points[3];
+      g.strokeStyle = (i ? i<count : won) ? gold : '#476085';
+      g.beginPath(); g.moveTo(...from); g.lineTo(...(i ? point : points[6])); g.stroke();
+    });
+    points.forEach(([a,b],i) => {
+      g.shadowColor = gold; g.shadowBlur = i<count ? 22 : 0;
+      dot(a,b,i<count ? 9 : 5,i<count ? gold : dim);
+      g.shadowBlur = 0;
+      if (i !== count) return;
+      dot(a,b,22,'#ffdb861a');
+      g.lineWidth = 4; g.strokeStyle = gold;
+      g.beginPath(); g.arc(a,b,19,-Math.PI/2,(progress-count-.25)*2*Math.PI); g.stroke();
+    });
+  } else {
+    g.save(); g.translate(x,h*.47); g.scale(size/1000,size/1000);
+    drawScene(g,r,dot,gold);
+    g.restore();
+    g.fillStyle='#344863'; g.fillRect(x-size*.3,h*.68,size*.6,4);
+    g.fillStyle=gold; g.fillRect(x-size*.3,h*.68,size*.6*r.time/14,4);
+  }
   g.textAlign = 'center';
   function label(text,a,b,px,color,max=w*.94) {
     g.font = '600 '+px+'px system-ui'; g.fillStyle = color; g.fillText(text,a,b,max);
   }
-  label(won ? 'Big Dipper complete!' : 'Big Dipper   ·   '+count+' / 7',x,h*.245,Math.min(32,h*.04),gold);
-  label(won ? 'You won together. Reset game to play again.' :
-    pause || 'Rise above rest together for 2 seconds per star',x,h*.735,Math.min(21,h*.03),white);
+  const [title,help]=games[game], {active,gap}=coopSignal();
+  const score=game==='dipper' ? count+' / 7' : Math.floor(r.time/14*100)+'%';
+  const state=game==='match' ? Math.round(gap*100)+' points apart' :
+    game==='hoop' && active && gap<=.1 ? 'Boost' : active ? 'Together' : '';
+  label(title+'   ·   '+(won ? 'Complete!' : score)+(pause || won || !state ? '' : '   ·   '+state),
+    x,h*.245,Math.min(32,h*.04),gold);
+  label(won ? (simMode==='demo' ? 'Demo restarts automatically' : 'You won together. Reset game to play again.') :
+    pause || help,x,h*.735,Math.min(21,h*.03),white);
   const span = Math.min(w*.32,315);
-  sideNames().forEach((name,i) => {
+  (simMode==='off' ? sideNames() : ['A','B']).forEach((name,i) => {
     const a = x+(i ? 1 : -1)*span*.6, b = h*.80, color = i ? '#ffa5bc' : '#65e5eb';
     const level = i ? T.b : T.a;
     if (simMode === 'off' && (soloName || players.length<2)) return;
     g.fillStyle = '#344863'; g.fillRect(a-span/2,b,span,7);
     g.fillStyle = color; g.fillRect(a-span/2,b,span*level,7);
     g.fillStyle = white; g.fillRect(a-1,b-4,2,15);
-    label(name+'  ·  '+(pause ? 'paused' : level>.5 ? 'above rest' : 'below or at rest'),a,b-9,14,color,span);
+    label(name+'  ·  '+(pause ? 'paused' : game==='match' ? Math.round(level*100) : level>.5 ? 'above rest' : 'below or at rest'),a,b-9,14,color,span);
   });
   g.restore();
 }
@@ -969,7 +1151,7 @@ function setup() {
     { name: 'Kaleidoscope', ...full(FS_KALEIDO),
       hint: 'Team A smooths the pattern, Team B zooms and adds rings, being above rest together shifts the colour.' },
     { name: 'Co-op', pair: true, coop: true, step: stepCoop, overlay: drawCoop,
-      hint: 'Light the Big Dipper together. Each star takes two cumulative seconds with everyone above their own resting marker. Dips and signal loss pause progress.' },
+      hint: 'Choose a game below. Try Demo without headsets or calibrate to play together. Sound gives eyes-closed feedback.' },
   ];
 }
 function draw(m, t, backdrop = false) {
@@ -1385,11 +1567,12 @@ function sendConn() {
   send({ type: 'conn', band: b, power_band: $('m2wrap').hidden ? b : band($('marker2').value), measure: $('measure').value });
 }
 function updateControls() {
+  refreshGame();
   const brain = modes.length && !!modes[mode].brain;
   $('m2wrap').hidden = !!modes[mode]?.pair || !(single || brain);
   $('measureWrap').hidden = !brain;
   const raw = modes.length && !!modes[mode].raw;
-  $('tugSound').hidden = !!modes[mode]?.overlay;
+  $('tugSound').hidden = !!modes[mode]?.overlay && !modes[mode]?.coop;
   $('tugReset').hidden = !(modes[mode]?.tug || modes[mode]?.coop);
   $('tugSpeed').hidden = $('arena').hidden = !(modes.length && modes[mode].tug);
   $('rawFilter').hidden = !raw; $('rawHead').hidden = !((raw || (modes.length && modes[mode].test)) && rawState.names.length > 0);
@@ -1668,7 +1851,9 @@ function hintFor(mm) {
     : mm.solo || (mm.brain ? mm.hint : 'Single player. ' + mm.hint.replace(/Team A/g, 'Your marker').replace(/Team B/g, 'Your second marker').replace(/being above rest together/g, 'a high marker'));
 }
 function setMode(i) {
+  if (!modes[i].coop && simMode==="demo") setSimMode("off");
   mode = i;
+  if (modes[i].coop || location.hash==="#co-op") syncGameURL();
   document.title = modes[i].name + ' — Mind Gym';
   const hash = '#' + modes[i].name.toLowerCase().replace(/[^a-z]+/g, '-');
   if (location.hash !== hash && (i || location.hash)) history.replaceState(null, '', hash);
@@ -1729,7 +1914,7 @@ $('rawFilter').onclick = () => { rawState.filtered = !rawState.filtered; $('rawF
 $('rawHead').onclick = () => openMenu($('rawHead'), rawState.names.map(nm => modes[mode].test
   ? { label: shortName(nm), on: nm === chk.shown, pick: () => { chk.name = nm; resetCheck(nm); } }
   : { label: shortName(nm), on: nm === (rawState.view && rawState.view.headset), pick: () => { rawState.headset = nm; sendRaw(); } }));
-$('tugReset').onclick = () => { if (modes[mode].coop) sharedTime = 0; else resetGame(); };
+$('tugReset').onclick = () => { if (modes[mode].coop) delete rounds[game]; else resetGame(); };
 $('barsBtn').onclick = () => { barsOn.checked = !barsOn.checked; toggleBars(); };
 
 // In full screen the top bar and bottom panel show only while the cursor is near them.
@@ -1793,10 +1978,17 @@ if (!gl) {
   const slug = s => s.toLowerCase().replace(/[^a-z]+/g, '-');
   const fromHash = () => setMode(Math.max(0, modes.findIndex(m => slug(m.name) === location.hash.slice(1))));
   addEventListener('hashchange', fromHash);
+  const initialQuery = new URLSearchParams(location.search);
   resize(); fromHash();
   // Demo links: ?simulate=random (or cursor) starts without hardware, ?bars shows the metric bars.
-  const query = new URLSearchParams(location.search);
+  const query = initialQuery;
   if (['random', 'cursor'].includes(query.get('simulate'))) setSimMode(query.get('simulate'));
+  if (modes[mode].coop) {
+    if (Object.hasOwn(games,query.get('game'))) game=query.get('game');
+    if (query.has('demo')) setSimMode('demo');
+    syncGameURL();
+    refreshGame();
+  }
   if (query.has('bars')) { barsOn.checked = true; toggleBars(); }
   requestAnimationFrame(frame);
 }
