@@ -302,3 +302,12 @@ The current tab retains game state. The launcher keeps completed calibration
 and battery timestamps in a temporary directory until the launcher exits.
 An unfinished calibration must start over. Run `python -m unittest test_battery`
 for the stream loss and session recovery tests.
+
+### Headset labels (1.10)
+
+Click **Edit** beside a headset's battery to change its name, color or
+connector. **Headsets** also lists devices saved in this browser when
+they disconnect. Select **Save headset details** and reload to verify.
+Settings apply to the current browser profile and site address. Mind Gym
+keys them by the full stream name. The four-character suffix is a display
+shortcut and can repeat. Check the full identifier in the editor.

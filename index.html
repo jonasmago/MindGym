@@ -77,6 +77,11 @@
   #links .band::before{content:"";width:7px;height:7px;flex:none;background:var(--accent);border-radius:50%;box-shadow:0 0 8px var(--accent)}
   #links .lost{--accent:#ff98a0;border-color:#fb89917a;background:#21141ff5}
   #links button{pointer-events:auto;border:1px solid currentColor;color:#ffbdc2;padding:5px 12px;background:#27161c}
+  .menu.bandEditor{left:50% !important;bottom:50% !important;transform:translate(-50%,50%);width:min(350px,90vw);z-index:8}
+  #links .editBand{color:#cbe1ff;background:transparent;border-color:#ffffff40;padding:2px 8px;font-size:12px}
+  #links .editBand:hover,.menu .saveBand{background:#e8e8f0;color:#05060a}
+  .menu .saveBand{text-align:center;position:sticky;bottom:0}
+  .menu .deviceId{font-size:12px;overflow-wrap:anywhere;color:#acc5df;user-select:text}
   #links .fit{--accent:#f2ca83}
   #links .demo{--accent:#afc6ff}
   #links strong{font-weight:550;color:var(--accent)}
@@ -100,7 +105,7 @@
 <canvas id="c"></canvas>
 <canvas id="o" style="display:none"></canvas>
 <div class="hud" id="hl"></div><div class="hud" id="hr"></div><div class="hud" id="hc"></div><div class="hud" id="hb"></div>
-<div id="top" class="ui"><b>MIND GYM <small>1.9</small></b></div>
+<div id="top" class="ui"><b>MIND GYM <small>1.10</small></b></div>
 <div id="links" role="status" aria-live="polite" aria-atomic="true"></div>
 <div id="hint" class="ui"></div>
 <div id="panel" class="ui">
@@ -339,7 +344,7 @@ function connectionLabels() {
     const old = !p || !reading?.fresh;
     const state = !p ? 'lost' : !p.ready ? 'fit' : 'ok';
     const detail = !p ? 'Disconnected · Retrying' : !p.ready ? 'Check fit' : 'Live';
-    return [state, label, detail, percent, old];
+    return [state, label, detail, percent, old, false, null, name];
   });
 }
 let lastLabels = '';
@@ -347,7 +352,7 @@ function showConnections() {
   const labels = connectionLabels(), key = JSON.stringify(labels);
   if (key === lastLabels) return;
   lastLabels = key;
-  $('links').replaceChildren(...labels.map(([state, label, detail, percent, old, restart, message]) => {
+  $('links').replaceChildren(...labels.map(([state, label, detail, percent, old, restart, message, name]) => {
     const item = document.createElement('span');
     item.className = 'band ' + state;
     if (detail) item.append(label);
@@ -367,6 +372,12 @@ function showConnections() {
       charge.append(icon, known ? (old ? 'Last ' : '') + percent + '%' : '—');
       charge.setAttribute('aria-label', known ? (old ? 'Last battery ' : 'Battery ') + percent + '%' : 'Battery unavailable');
       item.append(charge);
+      const edit=document.createElement('button');
+      edit.className='editBand';
+      edit.textContent='Edit';
+      edit.setAttribute('aria-label','Edit '+label);
+      edit.onclick=()=>editBands(name);
+      item.append(edit);
     }
     return item;
   }));
@@ -377,10 +388,16 @@ function fitText(p) {
   return [['TP9','Left ear'],['AF7','Left brow'],['AF8','Right brow'],['TP10','Right ear']]
     .map(([k,label]) => (sensors[k] ? '✓ ' : '× ') + label).join('  ·  ');
 }
-$('bands').onclick = () => openMenu($('bands'), [], menu => {
+$('bands').onclick = () => editBands();
+function editBands(selected) {
+  openMenu($('bands'), [], menu => {
   const guide = document.createElement('div'); guide.className = 'guide';
   guide.textContent = 'Battery shows the latest charge. “Last” means the reading is stale. A dash means unavailable. ✓ usable · × check fit';
-  if (localControls) {
+  if (selected) {
+    menu.classList.add('bandEditor');
+    guide.textContent='Edit '+shortName(selected)+' in this browser.';
+  }
+  if (localControls && !selected) {
     const note = document.createElement('div');
     note.className = 'guide'; note.dataset.feedback = ''; note.textContent = feedback;
     menu.append(controlButton('scan'), controlButton('restart'), note);
@@ -390,9 +407,15 @@ $('bands').onclick = () => openMenu($('bands'), [], menu => {
   for (const name of expected) {
     if (!devices.some(p => p.name === name)) devices.push({name});
   }
-  const rows = devices.map((p,i) => {
+  const rows = devices.filter(p=>!selected || selected===p.name).map(p => {
+    const i=availablePlayers.indexOf(p);
+    const id=document.createElement('div');
+    id.className='guide deviceId';
+    id.textContent=p.name;
+    menu.append(id);
     const label = document.createElement('label'), input = document.createElement('input');
-    label.textContent = !availablePlayers.includes(p) ? shortName(p.name) : (soloName && simMode === 'off' ? (soloName === p.name ? 'Solo' : 'Standby') : i % 2 ? 'Right' : 'Left') + ' · ' + p.name.replace(/^Muse-EEG \((.{4}).+(.{4})\)$/, '$1…$2');
+    const side=i<0 ? 'Offline' : soloName && simMode==='off' ? (soloName===p.name ? 'Solo' : 'Standby') : i%2 ? 'Right' : 'Left';
+    label.textContent=side+' · Name';
     input.type = 'text'; input.maxLength = 16; input.value = shortName(p.name);
     label.append(input);
     const info = document.createElement('div'); info.className = 'guide';
@@ -420,10 +443,11 @@ $('bands').onclick = () => openMenu($('bands'), [], menu => {
   };
   menu.refresh();
   const save = document.createElement('button'); save.textContent = rows.length ? 'Save headset details' : 'Searching for headset streams';
+  save.className='saveBand';
   save.disabled = !rows.length;
   save.onclick = () => {
     const values = rows.map(r => r.input.value.trim());
-    if (values.includes('') || new Set(values).size !== values.length) {
+    if (values.includes('') || new Set(values).size !== values.length || devices.some(p=>selected && p.name!==selected && values.includes(shortName(p.name)))) {
       guide.textContent = 'Give each headset a different name.'; return;
     }
     try {
@@ -441,7 +465,9 @@ $('bands').onclick = () => openMenu($('bands'), [], menu => {
     closeMenu();
   };
   menu.append(save);
-});
+  if (selected) requestAnimationFrame(()=>rows[0]?.color.focus());
+  });
+}
 function sendSim() {
   send({ type: 'sim', auto: autoEl.checked, alpha: simSliders.map(s => +s.value), coupling: +couplingEl.value });
 }
