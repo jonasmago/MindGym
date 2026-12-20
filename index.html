@@ -96,7 +96,7 @@
 <canvas id="c"></canvas>
 <canvas id="o" style="display:none"></canvas>
 <div class="hud" id="hl"></div><div class="hud" id="hr"></div><div class="hud" id="hc"></div><div class="hud" id="hb"></div>
-<div id="top" class="ui"><b>MIND GYM <small>1.5</small></b></div>
+<div id="top" class="ui"><b>MIND GYM <small>1.6</small></b></div>
 <div id="links" role="status" aria-live="polite" aria-atomic="true"></div>
 <div id="hint" class="ui"></div>
 <div id="panel" class="ui">
@@ -477,7 +477,7 @@ function sendSimulate() {
   send({ type: 'simulate', on: simMode !== 'off', drive: simMode === 'cursor' ? [pointer[0], pointer[1]] : null });
 }
 function setSimMode(v) {
-  simMode = v; resetGame(); pairSeen = -1e9;
+  simMode = v; sharedTime = 0; resetGame(); pairSeen = -1e9;
   $('simBtn').textContent = 'Simulate: ' + { off: 'Off', random: 'Random', cursor: 'Cursor' }[v] + ' ▾';
   $('simBtn').classList.toggle('on', v !== 'off');
   sendSimulate();
@@ -803,7 +803,73 @@ function resetGame() {
   U.PX = bv = flash = score[0] = score[1] = 0;
   S.a = T.a; S.b = T.b;
 }
-markerEl.addEventListener('change', resetGame);
+markerEl.addEventListener('change', () => { sharedTime = 0; resetGame(); });
+// The seven stars of the Big Dipper, in drawing order.
+const dipper = [[-.45,-.12],[-.31,-.10],[-.19,-.01],[-.04,.01],[.04,.19],[.31,.16],[.41,-.06]];
+const secondsPerStar = 2;
+let sharedTime = 0;
+function stepCoop(dt) {
+  if (document.hidden || syncPause()) return;
+  const above = simMode === 'off' ? together.level > 0 : Math.min(T.a,T.b) > .5;
+  if (above) sharedTime = Math.min(dipper.length * secondsPerStar, sharedTime + dt);
+}
+function drawCoop() {
+  const w = innerWidth, h = innerHeight, d = Math.min(devicePixelRatio || 1, 2);
+  if (oc.width !== Math.floor(w*d) || oc.height !== Math.floor(h*d)) {
+    oc.width = Math.floor(w*d); oc.height = Math.floor(h*d);
+  }
+  const g = og, size = Math.min(w*.76,h*1.14), x = w/2, y = h*.46;
+  g.save();
+  g.setTransform(d,0,0,d,0,0);
+  const sky = g.createRadialGradient(x,y,0,x,y,Math.max(w,h)*.65);
+  sky.addColorStop(0,'#142948'); sky.addColorStop(1,'#030512');
+  g.fillStyle = sky; g.fillRect(0,0,w,h);
+  const dot = (a,b,r,color) => {
+    g.fillStyle = color; g.beginPath(); g.arc(a,b,r,0,2*Math.PI); g.fill();
+  };
+  for (let i=1; i<=480; i++) {
+    dot(w*(i*.618034%1),h*(i*.414214%1),.45+i%4*.23,'#bbdaff55');
+  }
+  const progress = sharedTime/secondsPerStar, count = Math.floor(progress);
+  const won = count === dipper.length, pause = syncPause();
+  const gold = '#ffe09c', white = '#edf6ff', dim = '#99b2d3';
+  const points = dipper.map(([a,b]) => [x+a*size,y+b*size]);
+  g.lineWidth = 2;
+  points.forEach((point,i) => {
+    // Close the bowl from the last star back to the fourth.
+    const from = i ? points[i-1] : points[3];
+    g.strokeStyle = (i ? i<count : won) ? gold : '#476085';
+    g.beginPath(); g.moveTo(...from); g.lineTo(...(i ? point : points[6])); g.stroke();
+  });
+  points.forEach(([a,b],i) => {
+    g.shadowColor = gold; g.shadowBlur = i<count ? 22 : 0;
+    dot(a,b,i<count ? 9 : 5,i<count ? gold : dim);
+    g.shadowBlur = 0;
+    if (i !== count) return;
+    dot(a,b,22,'#ffdb861a');
+    g.lineWidth = 4; g.strokeStyle = gold;
+    g.beginPath(); g.arc(a,b,19,-Math.PI/2,(progress-count-.25)*2*Math.PI); g.stroke();
+  });
+  g.textAlign = 'center';
+  function label(text,a,b,px,color,max=w*.94) {
+    g.font = '600 '+px+'px system-ui'; g.fillStyle = color; g.fillText(text,a,b,max);
+  }
+  label(won ? 'Big Dipper complete!' : 'Big Dipper   ·   '+count+' / 7',x,h*.245,Math.min(32,h*.04),gold);
+  label(won ? 'You won together. Reset game to play again.' :
+    pause || 'Rise above rest together for 2 seconds per star',x,h*.735,Math.min(21,h*.03),white);
+  const span = Math.min(w*.32,315);
+  sideNames().forEach((name,i) => {
+    const a = x+(i ? 1 : -1)*span*.6, b = h*.80, color = i ? '#ffa5bc' : '#65e5eb';
+    const level = i ? T.b : T.a;
+    if (simMode === 'off' && (soloName || players.length<2)) return;
+    g.fillStyle = '#344863'; g.fillRect(a-span/2,b,span,7);
+    g.fillStyle = color; g.fillRect(a-span/2,b,span*level,7);
+    g.fillStyle = white; g.fillRect(a-1,b-4,2,15);
+    label(name+'  ·  '+(pause ? 'paused' : level>.5 ? 'above rest' : 'below or at rest'),a,b-9,14,color,span);
+  });
+  g.restore();
+}
+
 function stepTug(dt) {
   const paused = missingSignal() || (simMode === 'off' && (calibrating ? 'Calibrating' : tugPause));
   const right = single ? .5 : S.b, delta = right - S.a;
@@ -839,10 +905,11 @@ function stepGalaxy() {
   hud.c.textContent = simMode === 'off' && live && tugPause.startsWith('Paused') ? tugPause : '';
 }
 function syncPause() {
+  const game = modes[mode]?.coop ? 'Co-op' : 'Synchrony';
   if (simMode !== 'off') return '';
   if (!live || performance.now() - lastPacket > 1800) return 'Waiting for live data';
-  if (soloName) return 'Synchrony needs two headsets. Choose Auto in Players.';
-  if (players.length < 2) return 'Synchrony paused · Waiting for ' + (players.length ? 'a second headset' : 'two headsets');
+  if (soloName) return game + ' needs two headsets. Choose Auto in Players.';
+  if (players.length < 2) return game + ' paused · Waiting for ' + (players.length ? 'a second headset' : 'two headsets');
   return calibrating ? 'Calibrating' : together.note;
 }
 function stepSync(dt) {
@@ -901,6 +968,8 @@ function setup() {
       hint: 'Plain readout from one headset, no calibration needed. With several, pick one with the Headset button. Close your eyes for 10 seconds, or clench your teeth, and watch the numbers.' },
     { name: 'Kaleidoscope', ...full(FS_KALEIDO),
       hint: 'Team A smooths the pattern, Team B zooms and adds rings, being above rest together shifts the colour.' },
+    { name: 'Co-op', pair: true, coop: true, step: stepCoop, overlay: drawCoop,
+      hint: 'Light the Big Dipper together. Each star takes two cumulative seconds with everyone above their own resting marker. Dips and signal loss pause progress.' },
   ];
 }
 function draw(m, t, backdrop = false) {
@@ -1320,8 +1389,9 @@ function updateControls() {
   $('m2wrap').hidden = !!modes[mode]?.pair || !(single || brain);
   $('measureWrap').hidden = !brain;
   const raw = modes.length && !!modes[mode].raw;
-  $('tugSound').hidden = !!(modes[mode]?.raw || modes[mode]?.test);
-  $('tugSpeed').hidden = $('tugReset').hidden = $('arena').hidden = !(modes.length && modes[mode].tug);
+  $('tugSound').hidden = !!modes[mode]?.overlay;
+  $('tugReset').hidden = !(modes[mode]?.tug || modes[mode]?.coop);
+  $('tugSpeed').hidden = $('arena').hidden = !(modes.length && modes[mode].tug);
   $('rawFilter').hidden = !raw; $('rawHead').hidden = !((raw || (modes.length && modes[mode].test)) && rawState.names.length > 0);
   sendRaw();
   lab.style.display = brain ? 'block' : 'none';
@@ -1659,7 +1729,7 @@ $('rawFilter').onclick = () => { rawState.filtered = !rawState.filtered; $('rawF
 $('rawHead').onclick = () => openMenu($('rawHead'), rawState.names.map(nm => modes[mode].test
   ? { label: shortName(nm), on: nm === chk.shown, pick: () => { chk.name = nm; resetCheck(nm); } }
   : { label: shortName(nm), on: nm === (rawState.view && rawState.view.headset), pick: () => { rawState.headset = nm; sendRaw(); } }));
-$('tugReset').onclick = resetGame;
+$('tugReset').onclick = () => { if (modes[mode].coop) sharedTime = 0; else resetGame(); };
 $('barsBtn').onclick = () => { barsOn.checked = !barsOn.checked; toggleBars(); };
 
 // In full screen the top bar and bottom panel show only while the cursor is near them.

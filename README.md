@@ -217,3 +217,17 @@ keyed by channel count.
 - The quality thresholds were tuned on one Enobio with dry electrodes and one
   Muse. Expect to adjust `MIN_SD`, `MAX_SD` and the marker `RANGES` in `hub.py`.
 - LZC is an uncalibrated placeholder.
+
+## Co-op · Big Dipper (1.6)
+
+Open [Co-op](http://localhost:8765/#co-op), select Auto in Players, fit both
+headsets and calibrate. Each bar's white tick marks that player's resting
+level. Every two seconds you spend above rest together lights a star. You
+can take breaks. Poor contact and disconnects pause the clock. With more
+than two players the bars show team averages, but everyone must rise above
+rest. Light all seven stars to win. Reset game, changing the marker or
+switching simulation modes starts a new round.
+
+For a smoke test, open [Cursor mode](http://localhost:8765/?simulate=cursor#co-op).
+Move to the upper right to charge, then to the upper left to pause. Return
+to the upper right to finish, then check that Reset game clears all stars.
