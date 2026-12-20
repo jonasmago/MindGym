@@ -99,7 +99,7 @@
 <canvas id="c"></canvas>
 <canvas id="o" style="display:none"></canvas>
 <div class="hud" id="hl"></div><div class="hud" id="hr"></div><div class="hud" id="hc"></div><div class="hud" id="hb"></div>
-<div id="top" class="ui"><b>MIND GYM <small>1.8</small></b></div>
+<div id="top" class="ui"><b>MIND GYM <small>1.8.1</small></b></div>
 <div id="links" role="status" aria-live="polite" aria-atomic="true"></div>
 <div id="hint" class="ui"></div>
 <div id="panel" class="ui">
@@ -150,7 +150,7 @@
   <input type="checkbox" id="barsOn" hidden>
   <button id="barsBtn">Metric bars</button>
   <span id="simctl" style="display:contents"></span>
-  <span class="tag" id="status" style="margin-left:auto;flex:1 1 0;min-width:0;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Connecting</span>
+  <span class="tag" id="status" style="margin-left:auto;flex:1 1 0;min-width:0;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Connecting to hub…</span>
   <span class="tag" id="read" style="font-variant-numeric:tabular-nums;white-space:nowrap"></span>
 </div>
 <div id="bars"></div>
@@ -281,8 +281,8 @@ function connectionLabels() {
   if (simMode !== 'off') return [['demo', 'Simulation · No live input']];
   if (!live) return [['lost', 'Hub disconnected · Reconnecting…']];
   if (performance.now() - lastPacket > 1800) return [['lost', 'No live data from hub']];
-  const names = soloName ? [soloName] : [...expected];
-  if (!names.length) return [['lost', 'No headset connected · Waiting for a stream']];
+  const names = soloName ? [...new Set([soloName, ...availablePlayers.map(p => p.name)])] : [...expected];
+  if (!names.length) return [['lost', 'Searching automatically for headset streams']];
   return names.map(name => {
     const p = availablePlayers.find(v => v.name === name);
     const label = shortName(name);
@@ -290,7 +290,7 @@ function connectionLabels() {
     const percent = reading?.percent;
     const old = !p || !reading?.fresh;
     const state = !p ? 'lost' : !p.ready ? 'fit' : 'ok';
-    const detail = !p ? 'Disconnected' : !p.ready ? 'Check fit' : 'Live';
+    const detail = !p ? 'Disconnected · Retrying' : !p.ready ? 'Check fit' : 'Live';
     return [state, label, detail, percent, old];
   });
 }
@@ -346,7 +346,7 @@ $('bands').onclick = () => openMenu($('bands'), [], menu => {
     }
   };
   menu.refresh();
-  const save = document.createElement('button'); save.textContent = rows.length ? 'Save names' : 'Waiting for headsets';
+  const save = document.createElement('button'); save.textContent = rows.length ? 'Save names' : 'Searching for headset streams';
   save.disabled = !rows.length;
   save.onclick = () => {
     const values = rows.map(r => r.input.value.trim());
@@ -428,7 +428,7 @@ function onData(d) {
   }
   statusEl.textContent = ps.length
     ? `${ps.length} headset${ps.length === 1 ? '' : 's'} live${ps.some(p => /-SIM(?:-|$)/i.test(p.name)) ? ' (simulated)' : ''}`
-    : 'Waiting for headsets';
+    : 'Searching for headset streams';
   if (simMode !== 'off') statusEl.textContent = 'Simulating' + (simMode === 'cursor' ? ' · move the cursor' : '');
   readEl.hidden = !!(modes[mode]?.tug || modes[mode]?.pair);
   readEl.textContent = single ? `marker ${T.a.toFixed(2)} · second ${T.b.toFixed(2)}`

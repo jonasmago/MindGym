@@ -19,6 +19,7 @@ from pathlib import Path
 
 import numpy as np
 import pylsl
+from muse_charge import initial_charge
 from aiohttp import WSMsgType, web
 from scipy.signal import butter, hilbert, iirnotch, sosfiltfilt, tf2sos, welch
 
@@ -88,7 +89,7 @@ class Headset:
         flags = pylsl.proc_ALL
         if "muse" in self.name.lower():
             flags = pylsl.proc_clocksync | pylsl.proc_monotonize
-        self.inlet = pylsl.StreamInlet(info, max_buflen=10, processing_flags=flags)
+        self.inlet = pylsl.StreamInlet(info, max_buflen=10, recover=False, processing_flags=flags)
         nch = info.channel_count()
         self.fs = info.nominal_srate() or float(FS)
         self.sos = clean_filter(self.fs)
@@ -452,6 +453,10 @@ class Hub:
     def discover_power(self, infos):
         # OpenMuse names the EEG and battery outlets with the same device ID.
         for info in infos:
+            if info.type() == "EEG":
+                reading = initial_charge(info.name())
+                if reading and reading[1] > self.power.get(info.name(), (None, -float("inf")))[1]:
+                    self.power[info.name()] = reading
             if info.type() != "Battery" or info.channel_count() != 1:
                 continue
             name = info.name()
@@ -494,13 +499,21 @@ class Hub:
     def snapshot(self):
         now = time.time()
         for key, h in list(self.headsets.items()):
-            h.pull()
-            if now - h.last_seen > 5:
+            try:
+                h.pull()
+                expired = now - h.last_seen > 5
+            except (pylsl.util.TimeoutError, pylsl.util.LostError) as exc:
+                # Drop this inlet and let discovery reopen it. Keep serving other players.
+                print(f"Stream interrupted: {h.name}: {exc}")
+                expired = True
+            if expired:
                 print(f"- headset lost: {h.name}")
                 if h.cal:
                     self.saved_cal[key] = h.cal
                 h.close()
                 del self.headsets[key]
+                if self.look_now:
+                    self.look_now.set()
         ordered = sorted(self.headsets.values(), key=lambda h: h.name)
         players = []
         for h in ordered:

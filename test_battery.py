@@ -33,3 +33,15 @@ class BatteryTest(unittest.TestCase):
         hub.discover_power([stream("B", "2"), stream("A", "3")])
         self.assertEqual(hub.battery_snapshot()[a], {"percent": 98, "fresh": True})
         self.assertEqual(factory.call_count, 3)
+
+    def test_timeout_does_not_block_updates(self):
+        import pylsl
+        hub = Hub()
+        broken = Mock(cal=None)
+        broken.pull.side_effect = pylsl.util.TimeoutError("timeout")
+        hub.headsets["lost"] = broken
+        hub.power["other"] = (65, 0)
+        frame = hub.snapshot()
+        self.assertEqual(frame["players"], [])
+        self.assertEqual(frame["batteries"]["other"]["percent"], 65)
+        broken.close.assert_called_once()

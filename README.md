@@ -268,3 +268,12 @@ Slow Canon and Thermal Glider engage shared lift above 52 and release it
 below 48. Their match holds until the gap exceeds 11. This limits flicker.
 To check isolation, switch versions mid-round, reset one and return to the
 other. Its progress should remain. Exit demo to resume live input.
+
+### Automatic reconnection (1.8.1)
+
+Keep the Bluetooth streamers running. The hub checks for streams automatically.
+A timed-out stream now drops independently. Solo keeps the other headset's battery visible.
+For OpenMuse devices that only report charge at startup, a launcher can call
+`muse_charge.stream(command, address)` with an unbuffered OpenMuse command.
+The hub uses that local reading until newer telemetry arrives. It marks readings
+older than 75 seconds as Last. Run `python -m unittest test_battery` to check recovery.
