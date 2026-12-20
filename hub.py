@@ -11,6 +11,7 @@ import argparse
 import asyncio
 import json
 import math
+import os
 import socket
 import time
 import webbrowser
@@ -19,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 import pylsl
-from muse_charge import initial_charge
+from muse_charge import CACHE, initial_charge
 from aiohttp import WSMsgType, web
 from scipy.signal import butter, hilbert, iirnotch, sosfiltfilt, tf2sos, welch
 
@@ -385,6 +386,35 @@ class Hub:
         self.stale = {}        # streams that are advertised but did not answer: key -> (name, retry time)
         self.look_now = None   # set to make discovery look for new streams straight away
 
+        directory = os.environ.get("MINDGYM_SESSION")
+        self.checkpoint = Path(directory) / "state.json" if directory else None
+        self.last_state = None
+        if self.checkpoint and self.checkpoint.exists():
+            state = json.loads(self.checkpoint.read_text())
+            self.saved_cal = state["cal"]
+            self.power = state["power"]
+        if self.checkpoint:
+            # Recover the launcher's recent readings even before a band reconnects.
+            for path in CACHE.glob("*"):
+                name = f"Muse-EEG ({path.name})"
+                reading = initial_charge(name)
+                if reading and reading[1] > self.power.get(name, (None, -float("inf")))[1]:
+                    self.power[name] = reading
+
+    def save_session(self):
+        if not self.checkpoint:
+            return
+        cal = {**self.saved_cal, **{k: h.cal for k, h in self.headsets.items() if h.cal}}
+        state = json.dumps({"cal": cal, "power": self.power}, sort_keys=True)
+        if self.last_state != state:
+            try:
+                temp = self.checkpoint.with_suffix(".tmp")
+                temp.write_text(state)
+                temp.replace(self.checkpoint)
+                self.last_state = state
+            except OSError as exc:
+                print("Could not save session:", exc)
+
     def sync_fake(self):
         if self.sim_pages and self.fake is None:
             from muse_sim import EnobioSim
@@ -560,6 +590,7 @@ class Hub:
         while True:
             try:
                 base = self.snapshot()
+                self.save_session()
                 cache = {}
                 for ws in list(self.clients):
                     opts = self.conn_opts.get(ws, CONN_DEFAULT)

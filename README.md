@@ -284,3 +284,21 @@ Open Headsets to edit the name, color and connector for each stream, even after
 it disconnects. Choose Save headset details and reload to verify the labels.
 The browser stores them under the full stream name for this site and profile.
 Use the same hub address and port to see them again.
+
+### Local recovery controls (1.9)
+
+Run `python local_control.py --ble-python /path/to/bluetooth/venv/bin/python`
+instead of hub.py. Use the usual hub environment for the launcher and a Python
+with Bleak and Bluetooth permission for scans. No extra environment variables
+are required. Keep the Muse streamers running separately. Open
+http://localhost:8876/ and choose Headsets. Rescan Bluetooth lists advertising
+Muse devices. The streamers retry known headsets independently. Restart hub
+replaces only the launcher's hub child. The controls use loopback port 9347
+and accept requests from the local Mind Gym page on port 8876 only.
+
+To test recovery, pause the hub child during an idle session. Expect a warning
+after three seconds and a restart button after ten. Restart from the warning.
+The current tab retains game state. The launcher keeps completed calibration
+and battery timestamps in a temporary directory until the launcher exits.
+An unfinished calibration must start over. Run `python -m unittest test_battery`
+for the stream loss and session recovery tests.

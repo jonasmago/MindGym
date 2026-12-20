@@ -45,3 +45,16 @@ class BatteryTest(unittest.TestCase):
         self.assertEqual(frame["players"], [])
         self.assertEqual(frame["batteries"]["other"]["percent"], 65)
         broken.close.assert_called_once()
+
+    def test_launcher_restores_completed_calibration_and_charge(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+                "os.environ", MINDGYM_SESSION=directory):
+            hub = Hub()
+            hub.headsets["one"] = Mock(cal={"alpha": [1, 2]})
+            hub.power["one"] = (17, 0)
+            hub.save_session()
+            restored = Hub()
+            self.assertEqual(restored.saved_cal["one"]["alpha"], [1, 2])
+            reading = restored.battery_snapshot()["one"]
+            self.assertEqual(reading, {"percent": 17, "fresh": False})

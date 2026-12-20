@@ -76,6 +76,7 @@
   #links .band{--accent:#67e0bf;display:flex;gap:8px;align-items:center;padding:6px 12px;border-radius:20px;background:#0c101bec;color:#f1f4ff;border:1px solid #ffffff29;font-size:13px;font-weight:550;box-shadow:0 2px 12px #0005;overflow-wrap:anywhere}
   #links .band::before{content:"";width:7px;height:7px;flex:none;background:var(--accent);border-radius:50%;box-shadow:0 0 8px var(--accent)}
   #links .lost{--accent:#ff98a0;border-color:#fb89917a;background:#21141ff5}
+  #links button{pointer-events:auto;border:1px solid currentColor;color:#ffbdc2;padding:5px 12px;background:#27161c}
   #links .fit{--accent:#f2ca83}
   #links .demo{--accent:#afc6ff}
   #links strong{font-weight:550;color:var(--accent)}
@@ -99,7 +100,7 @@
 <canvas id="c"></canvas>
 <canvas id="o" style="display:none"></canvas>
 <div class="hud" id="hl"></div><div class="hud" id="hr"></div><div class="hud" id="hc"></div><div class="hud" id="hb"></div>
-<div id="top" class="ui"><b>MIND GYM <small>1.8.2</small></b></div>
+<div id="top" class="ui"><b>MIND GYM <small>1.9</small></b></div>
 <div id="links" role="status" aria-live="polite" aria-atomic="true"></div>
 <div id="hint" class="ui"></div>
 <div id="panel" class="ui">
@@ -285,10 +286,48 @@ function rememberBands(names) {
   }
 }
 let batteries = {};
+const localControls = ['http://localhost:8876','http://127.0.0.1:8876'].includes(location.origin);
+let heartbeat = performance.now(), attempt = heartbeat, action = '', feedback = '';
+function controlButton(kind) {
+  const button = document.createElement('button');
+  button.textContent = kind === 'scan' ? 'Rescan Bluetooth' : 'Restart hub';
+  button.dataset.control = kind;
+  button.disabled = !!action;
+  button.onclick = async () => {
+    if (action) return;
+    action = kind;
+    feedback = kind === 'scan' ? 'Scanning for Muse headsets…' : 'Restarting hub…';
+    updateControlsStatus();
+    try {
+      const response = await fetch('http://127.0.0.1:9347/' + kind, {
+        method:'POST', headers:{'X-Mind-Gym':'1'}, signal:AbortSignal.timeout(15000)
+      });
+      feedback = await response.text();
+      if (kind === 'restart' && response.ok) {
+        feedback = 'Waiting for hub data…';
+        reconnect();
+      }
+    } catch {
+      feedback = 'Local controls unavailable. Check the Mind Gym launcher.';
+    } finally {
+      action = '';
+      updateControlsStatus();
+    }
+  };
+  return button;
+}
+function updateControlsStatus() {
+  document.querySelectorAll('[data-control]').forEach(b => b.disabled = !!action);
+  document.querySelectorAll('[data-feedback]').forEach(el => el.textContent = feedback);
+  showConnections();
+}
 function connectionLabels() {
+  const age = performance.now() - heartbeat;
+  if (age >= 3000 && simMode !== 'demo' && location.protocol !== 'file:') {
+    return [[age >= 10000 ? 'lost' : 'fit', 'Hub not responding · Reconnecting…', null, null, null, age >= 10000, feedback === 'Hub connected.' ? '' : feedback]];
+  }
   if (simMode !== 'off') return [['demo', 'Simulation · No live input']];
-  if (!live) return [['lost', 'Hub disconnected · Reconnecting…']];
-  if (performance.now() - lastPacket > 1800) return [['lost', 'No live data from hub']];
+  if (!live || !Number.isFinite(lastPacket)) return [['fit', 'Connecting to hub…']];
   const names = soloName ? [...new Set([soloName, ...availablePlayers.map(p => p.name)])] : [...expected];
   if (!names.length) return [['lost', 'Searching automatically for headset streams']];
   return names.map(name => {
@@ -308,13 +347,17 @@ function showConnections() {
   const labels = connectionLabels(), key = JSON.stringify(labels);
   if (key === lastLabels) return;
   lastLabels = key;
-  $('links').replaceChildren(...labels.map(([state, label, detail, percent, old]) => {
+  $('links').replaceChildren(...labels.map(([state, label, detail, percent, old, restart, message]) => {
     const item = document.createElement('span');
     item.className = 'band ' + state;
     if (detail) item.append(label);
     const status = document.createElement('strong');
     status.textContent = detail || label;
     item.append(status);
+    if (restart && localControls) {
+      item.append(controlButton('restart'));
+      if (message) item.append(message);
+    }
     if (detail) {
       const charge = document.createElement('span');
       const known = Number.isFinite(percent) && percent >= 0 && percent <= 100;
@@ -337,6 +380,11 @@ function fitText(p) {
 $('bands').onclick = () => openMenu($('bands'), [], menu => {
   const guide = document.createElement('div'); guide.className = 'guide';
   guide.textContent = 'Battery shows the latest charge. “Last” means the reading is stale. A dash means unavailable. ✓ usable · × check fit';
+  if (localControls) {
+    const note = document.createElement('div');
+    note.className = 'guide'; note.dataset.feedback = ''; note.textContent = feedback;
+    menu.append(controlButton('scan'), controlButton('restart'), note);
+  }
   menu.append(guide);
   const devices = [...availablePlayers];
   for (const name of expected) {
@@ -417,7 +465,8 @@ function onData(d) {
   const m = markerEl.value;
   const real = d.players.filter(p => !/-SIM(?:-|$)/i.test(p.name));
   availablePlayers = real.length && simMode === 'off' ? real : d.players;
-  batteries = d.batteries || {};
+  for (const reading of Object.values(batteries)) reading.fresh = false;
+  Object.assign(batteries, d.batteries || {});
   rememberBands([...real.map(p => p.name), ...(d.stale || [])]);
   const solo = simMode === 'off' && !!soloName;
   const ps = solo ? availablePlayers.filter(p => p.name === soloName) : availablePlayers;
@@ -504,17 +553,43 @@ function onData(d) {
 }
 function connect() {
   if (location.protocol === 'file:') { statusEl.textContent = 'Demo mode (hub not running)'; return; }
+  attempt = performance.now();
   sock = new WebSocket(`ws://${location.host}/ws`);
   sock.onopen = () => { live = true; sendConn(); sendRaw(); if (simMode !== 'off') sendSimulate(); };
-  sock.onmessage = e => onData(JSON.parse(e.data));
-  sock.onclose = () => { live = false; showConnections(); statusEl.textContent = 'Hub disconnected, retrying'; setTimeout(connect, 1500); };
+  sock.onmessage = e => {
+    const data = JSON.parse(e.data);
+    heartbeat = performance.now();
+    if (feedback === 'Waiting for hub data…') {
+      feedback = 'Hub connected.';
+      updateControlsStatus();
+    }
+    onData(data);
+  };
+  sock.onclose = () => { live = false; showConnections(); statusEl.textContent = 'Hub disconnected, retrying'; retryTimer = setTimeout(connect, 1500); };
 }
+function reconnect() {
+  if (sock) {
+    sock.onclose = sock.onmessage = sock.onopen = null;
+    sock.close();
+  }
+  clearTimeout(retryTimer);
+  live = false;
+  connect();
+}
+let retryTimer;
 connect();
 // Simulate: 'off' uses the headsets; 'random' drifts by itself; 'cursor' follows the
 // pointer (left-right drives A, up-down drives B). The hub is also asked to run a fake
 // 32-channel headset so the Brain and Slices views have something to show.
 let simMode = 'off', pointer = [.5, .5], lastDrive = 0;
-setInterval(showConnections, 500); // Also detect a stalled socket without a close event.
+setInterval(() => {
+  const now = performance.now();
+  if (now - heartbeat >= 3000 && location.protocol !== 'file:') {
+    statusEl.textContent = 'Hub not responding';
+    if (now - attempt >= 3000 && sock?.readyState !== WebSocket.CLOSED) reconnect();
+  }
+  showConnections();
+}, 500); // Also detect a stalled socket without a close event.
 function sendSimulate() {
   send({ type: 'simulate', on: ['random','cursor'].includes(simMode), drive: simMode === 'cursor' ? [pointer[0], pointer[1]] : null });
 }
