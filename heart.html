@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Heart Lab · Mind Gym</title>
+<title>Heart Lab · HRV and coherence — Mind Gym</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;color:#faf4f8;background:radial-gradient(ellipse at top,#331c32,#0a0b15 75%);min-height:100vh;font:16px/1.5 system-ui;color-scheme:dark}
@@ -23,32 +23,50 @@ canvas{width:100%;height:190px;display:block;margin:18px 0}
 #message{font-size:14px;margin:14px 0 0;color:#ffcec3}
 summary{cursor:pointer}
 details{margin:12px 0;color:#cfc9dd;font-size:14px}
+#quality{display:block;color:#ffbeab;font-weight:600;margin-bottom:16px}
+#score{border-top:1px solid #483342;margin-top:18px;padding-top:16px}
+#score div{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#score strong{color:#9fe3d0;white-space:nowrap;font-size:26px}
+#explain{font-size:14px;margin:5px 0 0}
+progress{width:100%;accent-color:#9fe3d0;height:10px}
+#opt{font-size:14px;color:#ffcec3}
+@media(max-width:520px){.stats{display:grid;grid-template-columns:1fr 1fr}canvas{height:150px}}
 </style>
 <main>
-<header><a href="/">← Mind Gym</a><a href="https://ideaflow.io/mindgym" target="_blank" rel="noopener noreferrer" title="Open the Mind Gym two-player demo on Ideaflow in a new tab">Web demo ↗</a><span>EXPERIMENT &nbsp; / &nbsp; v0.5</span></header>
+<header><a href="/">← Mind Gym</a><a href="https://ideaflow.io/mindgym" target="_blank" rel="noopener noreferrer" title="Open the Mind Gym two-player demo on Ideaflow in a new tab">Web demo ↗</a><span>EXPERIMENT &nbsp; / &nbsp; v0.6</span></header>
 <h1>Heart Lab</h1>
-<p>Explore the time between heartbeats. Import a HeartMath recording or pair a compatible Bluetooth monitor.</p>
+<p>Follow your heart rate, beat-to-beat variability and rhythm as you practice.</p>
 <nav>
 <button id="load">Import RR file</button><input type="file" hidden id="file" accept=".txt,.csv">
 <button id="pair">Connect Bluetooth</button><button id="demo">Try sample</button>
 </nav>
 <p role="status" id="message"></p>
 <figure>
+<small id="quality"></small>
 <div class="stats">
 <div><small>Heart rate · bpm</small><strong id="rate">—</strong></div>
-<div><small>RMSSD · ms</small><strong id="rmssd">—</strong></div>
+<div><small>HRV · RMSSD (ms)</small><strong id="rmssd">—</strong></div>
+<div><small>SDRR · ms</small><strong id="sdrr">—</strong></div>
 <div><small>Accepted intervals</small><strong id="count">0</strong></div>
 </div>
+<section id="score">
+<div><span>Mind Gym coherence</span><strong id="coherence">—</strong></div>
+<progress id="meter" aria-label="Coherence out of 100" max="100" hidden></progress>
+<p id="explain"></p>
+<label id="opt" hidden><input id="allow" type="checkbox"> Preview estimates from unverified intervals</label>
+</section>
 <canvas aria-label="Beat intervals in milliseconds over elapsed time"></canvas>
 <figcaption id="caption"></figcaption>
 </figure>
-<details open><summary>How to import HeartMath data</summary>
+<details><summary>How to import HeartMath data</summary>
 <p>In emWave Pro, export Live IBI as RR.txt using the report filter. Choose one interval per line in milliseconds or decimal seconds. Skip Sampled IBI files. They repeat measurements at fixed times.</p>
 </details>
 <details><summary>What do these numbers mean?</summary>
-<p>Files show average heart rate. Bluetooth shows the monitor’s latest rate. A contact warning means the rate is unverified. We exclude those beats from RMSSD. RMSSD measures variation between successive intervals. It requires beat timing, which some monitors omit. This raw estimate includes artifacts and differs from HeartMath’s coherence score.</p>
+<p>Files show average heart rate. Bluetooth shows the monitor’s latest rate. RMSSD measures how much one beat interval changes from the next. SDRR measures the spread of all displayed intervals. Both use milliseconds and can be sensitive to missed beats.</p>
+<p>Mind Gym estimates how strongly the intervals follow a single slow rhythm. Higher scores mean a more regular oscillation. The score uses the last 64 seconds and has its own scale. It cannot tell how deeply you meditated or reproduce HeartMath’s proprietary score.</p>
+<p>Poor contact pauses scoring. You can preview unverified estimates until contact returns. We keep those intervals separate and discard them on recovery.</p>
 </details>
-<small>Your data stays in this tab. Live charts keep the latest 300 intervals. For Bluetooth, select Connect Bluetooth and choose your sensor.</small>
+<small>Your data stays in this tab. Live charts keep the latest 360 intervals. For Bluetooth, select Connect Bluetooth and choose your sensor.</small>
 </main>
 <script>
 const $=id=>document.getElementById(id)
@@ -76,18 +94,88 @@ function decode(view){
   }
   return {bpm,rr,contact:(flags&4)===0 || !!(flags&2)}
 }
+// Use actual beat times. Resample the last 64 seconds at 4 Hz before
+// estimating power, since successive RR intervals are unevenly spaced.
+function coherence(rr){
+  let span=0, first=rr.length
+  while(first>0 && span<64000) span+=rr[--first]
+  if(span<64000) return {remaining:Math.ceil((64000-span)/1000)}
+  const beats=rr.slice(first)
+  const median=[...beats].sort((a,b)=>a-b)[Math.floor(beats.length/2)]
+  if(beats.some(v=>v<median*.5 || v>median*1.8)) return {reason:'Large interval change. Check the signal.'}
+  const x=[]
+  let j=0,end=beats[0],sum=0,slope=0,den=0
+  for(let i=0;i<256;i++){
+    const t=span-63750+250*i
+    while(end<t && j<beats.length-1) end+=beats[++j]
+    const v=beats[j]+(j?(beats[j-1]-beats[j])*(end-t)/beats[j]:0)
+    x.push(v)
+    sum+=v
+    slope+=(i-127.5)*v
+    den+=(i-127.5)**2
+  }
+  let variance=0
+  for(let i=0;i<x.length;i++){
+    const v=x[i]-sum/256-(i-127.5)*slope/den
+    variance+=v*v
+    x[i]=v*(1-Math.cos(2*Math.PI*i/255))/2
+  }
+  if(variance<256) return {reason:'Too little variation to score.'}
+  // Zero-padded frequency grid, 1/256 Hz per bin. Use a fixed width
+  // around the strongest slow rhythm, divided by all measured band power.
+  const power=[]
+  let peak=11,total=0
+  for(let k=1;k<=102;k++){
+    let a=0,b=0
+    for(let i=0;i<256;i++){
+      const phase=2*Math.PI*k*i/1024
+      a+=x[i]*Math.cos(phase)
+      b+=x[i]*Math.sin(phase)
+    }
+    power[k]=a*a+b*b
+    total+=power[k]
+    if(k>=11 && k<=66 && power[k]>power[peak]) peak=k
+  }
+  if(!(total>0)) return {reason:'No measurable rhythm.'}
+  const band=power.slice(peak-4,peak+5).reduce((a,b)=>a+b,0)
+  return {score:Math.round(100*band/total)}
+}
+
+function updateMetrics(series,unverified){
+  const rr=unverified && !$('allow').checked?[]:series
+  const n=rr.length
+  const mean=n?rr.reduce((a,b)=>a+b,0)/n:0
+  let diff=0,spread=0
+  for(let i=0;i<n;i++){
+    if(i) diff+=(rr[i]-rr[i-1])**2
+    spread+=(rr[i]-mean)**2
+  }
+  $('rmssd').textContent=n>1?Math.sqrt(diff/(n-1)).toFixed(1):'—'
+  $('sdrr').textContent=n>1?Math.sqrt(spread/(n-1)).toFixed(1):'—'
+  $('opt').hidden=!unverified
+  if(!unverified) $('allow').checked=false
+  const result=coherence(rr)
+  $('coherence').textContent=result.score==null?'—':result.score+' / 100'
+  $('meter').value=result.score??0
+  $('meter').hidden=result.score==null
+  $('quality').textContent=unverified?(n?'Unverified preview · Poor contact':'Paused · Poor contact'):
+    label==='Synthetic sample'?'Demo · Simulated data':label.startsWith('Imported')?'Imported recording':n?'Live intervals':'Waiting for intervals'
+  $('explain').textContent=!n?'':result.reason || (result.remaining?
+    'Needs '+result.remaining+' more seconds of continuous beat intervals.':
+    'Share of variability in the strongest slow rhythm over the last 64 seconds.')
+}
+
 function draw(){
   const series=preview.length?preview:values
   const n=series.length
-  let total=0,squares=0,min=Infinity,max=0
-  series.forEach((v,i)=>{
+  let total=0,min=Infinity,max=0
+  series.forEach(v=>{
     total+=v
-    if(i) squares+=(v-values[i-1])**2
     min=Math.min(min,v)
     max=Math.max(max,v)
   })
   $('rate').textContent=latest??(n?Math.round(60000*n/total):'—')
-  $('rmssd').textContent=!preview.length && n>1?Math.sqrt(squares/(n-1)).toFixed(1):'—'
+  updateMetrics(series,preview.length>0)
   $('count').textContent=values.length
   $('caption').textContent=label+(preview.length?' · Unverified trace':'')+(n?' · Interval (ms) over '+(total/1000).toFixed(1)+' seconds':'')
   const c=document.querySelector('canvas'), w=c.clientWidth,h=c.clientHeight
@@ -160,27 +248,27 @@ function receiveMeasurement(view,name){
   if(!bpm) return clearLive('No pulse reported. Check sensor contact.')
   const now=performance.now()
   const invalid=rr.some(v=>v<200 || v>3000)
-  if(contact || invalid || now-lastInterval>5000) preview=[]
+  if(contact || invalid || !rr.length || now-lastInterval>5000){preview=[]; $('allow').checked=false}
   latest=bpm
   label='Bluetooth · '+(name||'Heart monitor')
   if(!contact || invalid){
     // Rate and interval quality are independent. Never join across a signal gap.
     values=[]
     if(!contact && !invalid && rr.length){
-      preview=preview.concat(rr).slice(-300)
+      preview=preview.concat(rr).slice(-360)
       lastInterval=now
     }
     if(!contact){
       label+=' · Unverified BPM'
       if(rr.length && !invalid) label+=' · Latest reported interval '+Math.round(rr[rr.length-1])+' ms'
-      $('message').textContent='Sensor reports poor contact. Check the clip. BPM may be unreliable. RMSSD paused.'
+      $('message').textContent='Sensor reports poor contact. Check the clip. Readings may be unreliable.'
     }else{
-      $('message').textContent='Interval outside display range. RMSSD paused.'
+      $('message').textContent='Interval outside display range. Scores paused.'
     }
   }else{
-    if(now-lastInterval>5000) values=[]
+    if(!rr.length || now-lastInterval>5000) values=[]
     if(rr.length) lastInterval=now
-    values=values.concat(rr).slice(-300)
+    values=values.concat(rr).slice(-360)
     $('message').textContent=values.length?'Live':'Heart rate only. Waiting for intervals.'
   }
   draw()
@@ -216,6 +304,7 @@ $('pair').onclick=async()=>{
   finally{$('pair').disabled=$('load').disabled=$('demo').disabled=false}
 }
 addEventListener('pagehide',stop)
+$('allow').onchange=draw
 addEventListener('resize',draw)
 if(/^#live=[A-Za-z0-9_-]{32}$/.test(location.hash)){
   const stream=new EventSource('/stream/'+location.hash.slice(6))

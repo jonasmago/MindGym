@@ -172,7 +172,7 @@ and noise can produce matches. Silent trials check the game logic but cannot
 exclude movement or audio interference. Test those separately before drawing
 conclusions about brain activity.
 
-## Experiments and Heart Lab v0.5
+## Experiments and Heart Lab v0.6
 
 The bottom panel’s Experiments menu opens Beat Detective or Heart Lab.
 For a second, local-only hub, run `python hub.py --local --port 9364`
@@ -206,3 +206,24 @@ blank. Keep the URL private and out of logs.
 No login, additional dependencies or data upload are required. Run
 `node test-heart.cjs` for synthetic tests. For a manual check, import
 three rows of 800, 850 and 800 ms and expect 50.0 ms RMSSD.
+
+### HRV and Mind Gym coherence
+
+Choose Heart Lab in Mind Gym. Try the labeled sample, import an emWave Pro
+Live IBI text file (one interval per line, milliseconds or decimal seconds),
+or select Connect Bluetooth on localhost in Chrome. Choose a heart monitor
+with RR intervals. Disconnect ends this tab's connection.
+
+RMSSD and SDRR use the displayed intervals (latest 360 live, all for files).
+The experimental 0–100 score uses a rolling 64 seconds of RR data. Resample
+at 4 Hz, remove a linear trend, apply a Hann window and measure power at
+1/256 Hz spacing. Divide the power within four bins of the strongest peak
+between 0.04 and 0.26 Hz by total power from 1/256 to 102/256 Hz.
+This is a Mind Gym rhythm measure, independent of HeartMath's score.
+Flat traces and large interval outliers suppress scoring. Contact warnings
+pause metrics unless you select an unverified preview. Signal gaps reset
+the window. The page stores no readings on the server.
+
+Run `node test-heart.cjs` for offline checks. In the browser, try the sample
+and import 800, 850, 800 on separate lines. Expect 50.0 ms RMSSD and a
+coherence warm-up message. The live path requires sensor permission.
