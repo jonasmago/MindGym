@@ -151,7 +151,7 @@ keyed by channel count.
   Muse. Expect to adjust `MIN_SD`, `MAX_SD` and the marker `RANGES` in `hub.py`.
 - LZC is an uncalibrated placeholder.
 
-## Beat Detective v0.1
+## Beat Detective v0.2
 
 Start the hub as above and visit `/beat`. No account or additional configuration
 is required. Use headphones at low volume. Demo generates a noisy sine wave
@@ -172,7 +172,7 @@ and noise can produce matches. Silent trials check the game logic but cannot
 exclude movement or audio interference. Test those separately before drawing
 conclusions about brain activity.
 
-## Experiments and Heart Lab v0.2
+## Experiments and Heart Lab v0.3
 
 The bottom panel’s Experiments menu opens Beat Detective or Heart Lab.
 For a second, local-only hub, run `python hub.py --local --port 9364`
