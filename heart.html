@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Heart Lab · Mind Gym</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#faf4f8;background:radial-gradient(ellipse at top,#331c32,#0a0b15 75%);min-height:100vh;font:16px/1.5 system-ui;color-scheme:dark}
+main{width:min(92%,760px);margin:auto;padding:6vh 0}
+header,nav,.stats{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+header,small,figcaption{font-size:13px;color:#c2bdd3}
+a{color:#fec4ba;text-decoration:none}
+h1{font-size:clamp(38px,7vw,58px);letter-spacing:-.05em;margin:28px 0 0}
+p{color:#d6cdda;margin:6px 0 20px}
+figure{margin:20px 0;background:#141420;border:1px solid #483342;border-radius:20px;padding:4%}
+nav{justify-content:start}
+button{color:inherit;font:inherit;font-size:15px;cursor:pointer;border-radius:12px;padding:11px 16px;background:#241d31;border:1px solid #56415c}
+button:first-child{background:#fec4ba;color:#281220;font-weight:600}
+button:hover{border-color:white}
+button:disabled{opacity:.6}
+strong{font-size:clamp(22px,5vw,36px);display:block;font-variant-numeric:tabular-nums}
+canvas{width:100%;height:190px;display:block;margin:18px 0}
+#message{font-size:14px;margin:14px 0 0;color:#ffcec3}
+summary{cursor:pointer}
+details{margin:12px 0;color:#cfc9dd;font-size:14px}
+</style>
+<main>
+<header><a href="/">← Mind Gym</a><span>EXPERIMENT &nbsp; / &nbsp; v0.2</span></header>
+<h1>Heart Lab</h1>
+<p>Explore the time between heartbeats. Import a HeartMath recording or pair a compatible Bluetooth monitor.</p>
+<nav>
+<button id="load">Import RR file</button><input type="file" hidden id="file" accept=".txt,.csv">
+<button id="pair">Connect Bluetooth</button><button id="demo">Try sample</button>
+</nav>
+<p role="status" id="message"></p>
+<figure>
+<div class="stats">
+<div><small>Heart rate · bpm</small><strong id="rate">—</strong></div>
+<div><small>RMSSD · ms</small><strong id="rmssd">—</strong></div>
+<div><small>Intervals</small><strong id="count">0</strong></div>
+</div>
+<canvas aria-label="Beat intervals in milliseconds over elapsed time"></canvas>
+<figcaption id="caption"></figcaption>
+</figure>
+<details open><summary>How to import HeartMath data</summary>
+<p>In emWave Pro, export Live IBI as RR.txt using the report filter. Choose one interval per line in milliseconds or decimal seconds. Skip Sampled IBI files. They repeat measurements at fixed times.</p>
+</details>
+<details><summary>What do these numbers mean?</summary>
+<p>Files show average heart rate. Bluetooth shows the monitor’s latest rate. RMSSD measures variation between successive intervals. It requires beat timing, which some monitors omit. This raw estimate includes artifacts and differs from HeartMath’s coherence score.</p>
+</details>
+<small>Your data stays in this tab. Live charts keep the latest 300 intervals. Use Chrome on localhost for Bluetooth.</small>
+</main>
+<script>
+const $=id=>document.getElementById(id)
+let lastInterval=0
+let values=[], device=null, latest=null, label='', timeout
+function parseRR(text){
+  const rows=text.trim().split(/\r\n?|\n/).map(s=>s.trim()).filter(Boolean)
+  if(rows.some(s=>/sampled/i.test(s))) throw Error('Choose Live IBI instead of sampled data.')
+  if(/session.*\d+\s+points/i.test(rows[0])) rows.shift()
+  if(/^(?:live\s+)?(?:ibi|rr|rr[- ]intervals?)(?:\s*\(?(?:ms|s)\)?)?$/i.test(rows[0])) rows.shift()
+  if(rows.length<2 || rows.some(s=>!/^\d+(?:\.\d+)?$/.test(s))) throw Error('Use one numeric interval per line, with at least two rows.')
+  const scale=Number(rows[0])<10?1000:1
+  const rr=rows.map(s=>Number(s)*scale)
+  if(rr.some(v=>v<200 || v>3000)) throw Error('Check units. This pilot accepts intervals from 200 to 3000 ms.')
+  return rr
+}
+function decode(view){
+  const flags=view.getUint8(0)
+  const bpm=flags&1?view.getUint16(1,true):view.getUint8(1)
+  const rr=[]
+  let i=(flags&1?3:2)+(flags&8?2:0)
+  if(flags&16){
+    if(i>=view.byteLength) throw Error('Missing RR interval')
+    for(;i<view.byteLength;i+=2) rr.push(view.getUint16(i,true)*1000/1024)
+  }
+  return {bpm,rr,contact:(flags&4)===0 || !!(flags&2)}
+}
+function draw(){
+  const n=values.length
+  let total=0,squares=0,min=Infinity,max=0
+  values.forEach((v,i)=>{
+    total+=v
+    if(i) squares+=(v-values[i-1])**2
+    min=Math.min(min,v)
+    max=Math.max(max,v)
+  })
+  $('rate').textContent=latest??(n?Math.round(60000*n/total):'—')
+  $('rmssd').textContent=n>1?Math.sqrt(squares/(n-1)).toFixed(1):'—'
+  $('count').textContent=n
+  $('caption').textContent=label+(n?' · Interval (ms) over '+(total/1000).toFixed(1)+' seconds':'')
+  const c=document.querySelector('canvas'), w=c.clientWidth,h=c.clientHeight
+  c.width=w*devicePixelRatio
+  c.height=h*devicePixelRatio
+  const g=c.getContext('2d')
+  g.scale(devicePixelRatio,devicePixelRatio)
+  if(!n){g.fillStyle='#c2bdd3';g.fillText('Waiting for beat intervals',12,h/2);return}
+  const low=Math.floor(min/25)*25-25,high=Math.ceil(max/25)*25+25
+  const y=v=>12+(high-v)/(high-low)*(h-24)
+  for(let i=0;i<=4;i++){
+    const v=low+(high-low)*i/4
+    g.fillStyle='#bbb4ce'
+    g.fillText(Math.round(v),0,y(v)+4)
+    g.fillStyle='#373040'
+    g.fillRect(36,y(v),w-36,1)
+  }
+  let t=0
+  g.beginPath()
+  for(const v of values){
+    t+=v
+    g.lineTo(36+(w-38)*t/total,y(v))
+  }
+  g.lineWidth=2
+  g.strokeStyle='#ffa697'
+  g.stroke()
+}
+function stop(){
+  clearTimeout(timeout)
+  const old=device
+  device=null
+  if(old?.gatt.connected) old.gatt.disconnect()
+  $('pair').textContent='Connect Bluetooth'
+}
+function show(rr,title){
+  stop()
+  values=rr
+  label=title
+  latest=null
+  $('message').textContent=''
+  draw()
+}
+$('demo').onclick=()=>show(Array.from({length:90},(_,i)=>850+55*Math.sin(i*.51)+13*Math.cos(i*1.7)),'Synthetic sample')
+$('load').onclick=()=>$('file').click()
+$('file').onchange=async e=>{
+  const f=e.target.files[0]
+  if(!f) return
+  e.target.value=''
+  try{
+    if(f.size>5000000) throw Error('Choose a file under 5 MB.')
+    show(parseRR(await f.text()),'Imported · '+f.name)
+  }catch(err){$('message').textContent=err.message}
+}
+function clearLive(message){
+  values=[]
+  latest=null
+  label='Bluetooth'
+  $('message').textContent=message
+  draw()
+}
+$('pair').onclick=async()=>{
+  if(device){stop();clearLive('Disconnected.');return}
+  if(!navigator.bluetooth){$('message').textContent='Open this page in Chrome on localhost for Bluetooth.';return}
+  $('pair').disabled=$('load').disabled=$('demo').disabled=true
+  try{
+    const d=await navigator.bluetooth.requestDevice({filters:[{services:['heart_rate']}]})
+    device=d
+    d.addEventListener('gattserverdisconnected',()=>{
+      if(device===d){stop();clearLive('Connection lost. Connect again to resume.')}
+    })
+    const server=await d.gatt.connect()
+    const service=await server.getPrimaryService('heart_rate')
+    const measurement=await service.getCharacteristic('heart_rate_measurement')
+    clearLive('Waiting for a measurement…')
+    measurement.addEventListener('characteristicvaluechanged',e=>{
+      if(device!==d) return
+      clearTimeout(timeout)
+      timeout=setTimeout(()=>clearLive('No recent measurement.'),5000)
+      try{
+        const {bpm,rr,contact}=decode(e.target.value)
+        if(!contact || !bpm) return clearLive('Check sensor contact.')
+        if(rr.some(v=>v<200 || v>3000)) return clearLive('Interval outside display range.')
+        const now=performance.now()
+        if(now-lastInterval>5000) values=[]
+        if(rr.length) lastInterval=now
+        latest=bpm
+        values=values.concat(rr).slice(-300)
+        label='Bluetooth · '+(d.name||'Heart monitor')
+        $('message').textContent=values.length?'Live':'Heart rate only. Waiting for intervals.'
+        draw()
+      }catch{clearLive('Invalid measurement.')}
+    })
+    await measurement.startNotifications()
+    if(device===d) $('pair').textContent='Disconnect'
+  }catch(err){stop();$('message').textContent=err.name==='NotFoundError'?'No device selected.':'Bluetooth connection failed. Check the monitor and try again.'}
+  finally{$('pair').disabled=$('load').disabled=$('demo').disabled=false}
+}
+addEventListener('pagehide',stop)
+addEventListener('resize',draw)
+$('demo').click()
+</script>
+</html>

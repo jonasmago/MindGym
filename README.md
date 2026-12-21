@@ -171,3 +171,27 @@ This pilot measures two-way tempo discrimination. Motion, headphone artifacts
 and noise can produce matches. Silent trials check the game logic but cannot
 exclude movement or audio interference. Test those separately before drawing
 conclusions about brain activity.
+
+## Experiments and Heart Lab v0.2
+
+The bottom panel’s Experiments menu opens Beat Detective or Heart Lab.
+For a second, local-only hub, run `python hub.py --local --port 9364`
+in the configured environment. Visit <http://127.0.0.1:9364/heart>.
+An optional shortcut for a separate stock main checkout is in
+`docs/local-experiments.patch`. Apply it only to that checkout with
+`git apply /path/to/local-experiments.patch`. It checks for the local
+experiment server on page load.
+
+Heart Lab starts with a synthetic example. For recorded sessions, use
+[emWave Pro’s RR.txt report](https://kb.heartmath.com/en/emwave-pro/exporting-session-data).
+Choose Live IBI. Use one interval per line in milliseconds or decimal seconds.
+The importer accepts a standard session header or a simple RR/IBI label.
+It rejects values outside 200–3000 ms. An unlabeled sampled series cannot
+be distinguished from beat intervals. Raw RMSSD includes artifacts.
+
+For live data use Chrome on localhost. Select Connect Bluetooth and choose
+a sensor advertising the Bluetooth Heart Rate Service. The sensor must send
+RR intervals for variability. HeartMath hardware has no public live SDK.
+No login, additional dependencies or data upload are required. Run
+`node test-heart.cjs` for synthetic tests. For a manual check, import
+three rows of 800, 850 and 800 ms and expect 50.0 ms RMSSD.

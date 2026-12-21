@@ -1,0 +1,22 @@
+diff --git a/index.html b/index.html
+--- a/index.html
++++ b/index.html
+@@ -91,4 +91,5 @@
+   <button id="rawFilter" hidden>Filter: On</button>
+   <button id="rawHead" hidden>Headset ▾</button>
++  <button class="tag" id="experiments" style="border:0;background:none;padding:6px 2px" hidden>Experiments ▴</button>
+   <button id="simBtn">Simulate: Off ▾</button>
+   <input type="checkbox" id="barsOn" hidden>
+@@ -1191,4 +1200,12 @@ for (const sel of document.querySelectorAll('#panel select')) {
+   };
+ }
++const labBase = 'http://127.0.0.1:9364';
++if (['localhost','127.0.0.1'].includes(location.hostname)) {
++  fetch(labBase + '/heart', {mode:'no-cors'}).then(() => $('experiments').hidden = false).catch(() => {});
++}
++$('experiments').onclick = () => openMenu($('experiments'), [
++  { label: 'Beat Detective', pick: () => location.assign(labBase + '/beat') },
++  { label: 'Heart Lab', pick: () => location.assign(labBase + '/heart') },
++]);
+ $('simBtn').onclick = () => openMenu($('simBtn'), [
+   { label: 'Off: use the headsets', on: simMode === 'off', pick: () => setSimMode('off') },

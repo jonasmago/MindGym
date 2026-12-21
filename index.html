@@ -90,7 +90,7 @@
   <button id="tugReset" hidden>Reset game</button>
   <button id="rawFilter" hidden>Filter: On</button>
   <button id="rawHead" hidden>Headset ▾</button>
-  <button onclick="location.href='/beat'">Beat Detective</button>
+  <button class="tag" id="experiments" style="border:0;background:none;padding:6px 2px" hidden>Experiments ▴</button>
   <button id="simBtn">Simulate: Off ▾</button>
   <input type="checkbox" id="barsOn" hidden>
   <button id="barsBtn">Metric bars</button>
@@ -1152,6 +1152,7 @@ function hintFor(mm) {
 }
 function setMode(i) {
   mode = i;
+  document.title = modes[i].name + " · Mind Gym";
   for (const k in hud) hud[k].textContent = '';
   modes.forEach((m, j) => { m.btn.classList.toggle('on', j === mode); m.btn.hidden = single && !!m.pair; });
   oc.style.display = modes[mode].overlay ? 'block' : 'none';
@@ -1191,6 +1192,12 @@ for (const sel of document.querySelectorAll('#panel select')) {
     openMenu(btn, [...sel.options].map(o => ({ label: o.textContent, on: o.value === sel.value, pick: () => { sel.value = o.value; sel.dispatchEvent(new Event('change')); } })));
   };
 }
+const labBase = '';
+$('experiments').hidden = false;
+$('experiments').onclick = () => openMenu($('experiments'), [
+  { label: 'Beat Detective', pick: () => location.assign(labBase + '/beat') },
+  { label: 'Heart Lab', pick: () => location.assign(labBase + '/heart') },
+]);
 $('simBtn').onclick = () => openMenu($('simBtn'), [
   { label: 'Off: use the headsets', on: simMode === 'off', pick: () => setSimMode('off') },
   { label: 'Random: drifts by itself', on: simMode === 'random', pick: () => setSimMode('random') },

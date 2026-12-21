@@ -508,6 +508,9 @@ class Hub:
             self.sync_fake()
         return ws
 
+    async def heart_page(self, request):
+        return web.FileResponse(HERE / "heart.html", headers={"Cache-Control": "no-store"})
+
     async def beat_page(self, request):
         return web.FileResponse(HERE / "beat.html", headers={"Cache-Control": "no-store"})
 
@@ -546,6 +549,7 @@ def main():
     ap.add_argument("--sim", type=int, default=0, metavar="N", help="also run N fake Muse headsets")
     ap.add_argument("--sim-enobio", action="store_true", help="also run a fake 32-channel Enobio")
     ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--local", action="store_true", help="only listen on this computer")
     ap.add_argument("--open", action="store_true", help="open the visuals in the default browser")
     args = ap.parse_args()
 
@@ -560,19 +564,19 @@ def main():
         hub.fake = EnobioSim().start()
     app = web.Application()
     app.add_routes([web.get("/", hub.index), web.get("/ws", hub.ws_handler),
-                    web.get("/beat", hub.beat_page), web.get("/beat/window", hub.beat)])
+                    web.get("/heart", hub.heart_page), web.get("/beat", hub.beat_page), web.get("/beat/window", hub.beat)])
 
     async def start_tasks(app):
         app["tasks"] = [asyncio.create_task(hub.discover()), asyncio.create_task(hub.tick())]
 
     app.on_startup.append(start_tasks)
     print(f"Mind Gym running:  http://localhost:{args.port}")
-    ip = lan_ip()
+    ip = None if args.local else lan_ip()
     if ip:
         print(f"Other devices on this WiFi:  http://{ip}:{args.port}")
     if args.open:
         webbrowser.open(f"http://localhost:{args.port}")
-    web.run_app(app, host="0.0.0.0", port=args.port, print=None)
+    web.run_app(app, host="127.0.0.1" if args.local else "0.0.0.0", port=args.port, print=None)
 
 
 if __name__ == "__main__":
