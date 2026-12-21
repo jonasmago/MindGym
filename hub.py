@@ -442,7 +442,8 @@ class Hub:
                         msg = {**base, "conn": self.conn.get(opts)}
                         if want:  # the traces are bulky, so only pages on that screen get them
                             ordered = sorted(self.headsets.values(), key=lambda h: h.name)
-                            pick = next((h for h in ordered if h.name == want[0]), ordered[0] if ordered else None)
+                            pick = (next((h for h in ordered if h.name == want[0]), None) if want[0]
+                                    else next((h for h in ordered if "sim" not in h.name.lower()), None))
                             msg["rawview"] = pick.traces(want[1]) if pick else None
                         cache[(opts, want)] = json.dumps(msg)
                     try:
@@ -487,9 +488,9 @@ class Hub:
                     folder = HERE / "recordings"
                     folder.mkdir(exist_ok=True)
                     path = folder / time.strftime("test-%Y%m%d-%H%M%S.json")
-                    first = sorted(self.headsets.values(), key=lambda h: h.name)[:1]
+                    selected = next((h for h in self.headsets.values() if h.name == d.get("headset")), None)
                     record = {"time": time.strftime("%Y-%m-%d %H:%M:%S"),
-                              "headset": first[0].name if first else None, "result": d.get("result")}
+                              "headset": selected.name if selected else None, "result": d.get("result")}
                     path.write_text(json.dumps(record, indent=2))
                     print(f"saved {path.name}")
                 elif d.get("type") == "calibrate_reset":

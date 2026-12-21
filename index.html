@@ -54,7 +54,7 @@
 <canvas id="c"></canvas>
 <canvas id="o" style="display:none"></canvas>
 <div class="hud" id="hl"></div><div class="hud" id="hr"></div><div class="hud" id="hc"></div><div class="hud" id="hb"></div>
-<div id="top" class="ui"><b>MIND GYM</b></div>
+<div id="top" class="ui"><b>MIND GYM</b><a style="color:#a9d9ed;font-size:12px;text-decoration:none;white-space:nowrap" href="https://ideaflow.io/mindgym" target="_blank" rel="noopener noreferrer" title="Open the Mind Gym two-player demo on Ideaflow in a new tab">Web demo ↗</a></div>
 <div id="hint" class="ui"></div>
 <div id="panel" class="ui">
   <label><span class="lbl">Marker</span>
@@ -90,6 +90,7 @@
   <button id="tugReset" hidden>Reset game</button>
   <button id="rawFilter" hidden>Filter: On</button>
   <button id="rawHead" hidden>Headset ▾</button>
+  <button class="tag" id="experiments" style="border:0;background:none;padding:6px 2px" hidden>Experiments ▴</button>
   <button id="simBtn">Simulate: Off ▾</button>
   <input type="checkbox" id="barsOn" hidden>
   <button id="barsBtn">Metric bars</button>
@@ -205,7 +206,12 @@ function onData(d) {
   if (simMode !== 'off') statusEl.textContent = 'Simulating' + (simMode === 'cursor' ? ' · move the cursor' : '');
   readEl.textContent = single ? `marker ${T.a.toFixed(2)} · second ${T.b.toFixed(2)}`
     : `${sideNames()[0]} ${T.a.toFixed(2)} · ${sideNames()[1]} ${T.b.toFixed(2)} · sync ${T.sync.toFixed(2)}`;
-  onCheck(ps[0] && ps[0].check);
+  if (!checkState.manual && !test.on && !checkState.headset) {
+    const preferred = ps.find(p => /^Muse-EEG/i.test(p.name)) || ps.find(p => !/sim/i.test(p.name));
+    if (preferred) checkState.headset = preferred.name;
+  }
+  const checkPlayer = ps.find(p => p.name === checkState.headset);
+  onCheck(checkPlayer && checkPlayer.check);
   drawBars(ps);
   onConn(d.conn);
   rawState.view = d.rawview || null;
@@ -477,7 +483,7 @@ function setup() {
     { name: 'Raw signal', overlay: drawRaw, raw: true,
       hint: 'Every channel of one headset, as it arrives. Blinks show as big slow bumps on the forehead channels, jaw clenching as fast fuzz, and closing your eyes as a steady 10-per-second ripple at the back. Red means no contact or too much noise.' },
     { name: 'Signal check', test: true, overlay: drawCheck,
-      hint: 'Plain readout from the first headset, no calibration needed. Close your eyes for 10 seconds, or clench your teeth, and watch the numbers.' },
+      hint: 'Plain readout from the selected headset, no calibration needed. Close your eyes for 10 seconds, or clench your teeth, and watch the numbers.' },
     { name: 'Kaleidoscope', ...full(FS_KALEIDO),
       hint: 'Team A smooths the pattern, Team B zooms and adds rings, synchrony shifts the colour.' },
   ];
@@ -504,6 +510,7 @@ function draw(m, t) {
 const oc = $('o'), og = oc.getContext('2d');
 const HIST = 600;  // 60 s at 10 updates per second
 const chk = { cur: null, alpha: [], muscle: [] };
+const checkState = { headset: null, manual: false };
 // Guided test: four timed states, averaged and saved by the hub.
 const PHASES = [
   { id: 'open', text: 'Eyes open, look at the screen', s: 15 },
@@ -537,7 +544,7 @@ function stepTest() {
   const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
   const m = Object.fromEntries(PHASES.map(ph => [ph.id, { alpha: avg(test.data[ph.id].alpha), muscle: avg(test.data[ph.id].muscle), samples: test.data[ph.id].alpha.length }]));
   test.result = { states: m, alpha_ratio: m.closed.alpha / m.open.alpha, muscle_ratio: m.clench.muscle / m.relax.muscle };
-  send({ type: 'save_test', result: test.result });
+  send({ type: 'save_test', headset: checkState.headset, result: test.result });
 }
 $('testBtn').onclick = startTest;
 function onCheck(q) {
@@ -559,10 +566,12 @@ function drawCheck() {
   const L = 24, Rr = w - 24, top = 96, bottom = h - 110, H = bottom - top;
   if (!chk.cur) {
     og.fillStyle = '#e8e8f0'; og.font = '600 22px system-ui'; og.textAlign = 'center';
-    og.fillText('Waiting for a signal from the first headset', w / 2, h / 2);
+    og.fillText('Waiting for a signal from ' + (checkState.headset || 'a connected physical headset'), w / 2, h / 2);
     return;
   }
   stepTest();
+  og.fillStyle = 'rgba(232,232,240,.65)'; og.font = '13px system-ui'; og.textAlign = 'left';
+  og.fillText('Headset: ' + checkState.headset, L, top - 12);
   const th = H * .28, ty = top + th / 2;
   if (test.on || test.result) {
     og.textAlign = 'center'; og.fillStyle = '#e8e8f0';
@@ -874,7 +883,7 @@ function updateControls() {
   $('measureWrap').hidden = !brain;
   const raw = modes.length && !!modes[mode].raw;
   $('tugSpeed').hidden = $('tugReset').hidden = !(modes.length && modes[mode].tug);
-  $('rawFilter').hidden = !raw; $('rawHead').hidden = !(raw && rawState.names.length > 1);
+  $('rawFilter').hidden = !raw; $('rawHead').hidden = !((raw || (modes.length && modes[mode].test)) && rawState.names.length > 1);
   sendRaw();
   lab.style.display = brain ? 'block' : 'none';
   sendConn();
@@ -1190,13 +1199,21 @@ for (const sel of document.querySelectorAll('#panel select')) {
     openMenu(btn, [...sel.options].map(o => ({ label: o.textContent, on: o.value === sel.value, pick: () => { sel.value = o.value; sel.dispatchEvent(new Event('change')); } })));
   };
 }
+const labBase = 'http://127.0.0.1:9364';
+if (['localhost','127.0.0.1'].includes(location.hostname)) {
+  fetch(labBase + '/heart', {mode:'no-cors'}).then(() => $('experiments').hidden = false).catch(() => {});
+}
+$('experiments').onclick = () => openMenu($('experiments'), [
+  { label: 'Beat Detective', pick: () => location.assign(labBase + '/beat') },
+  { label: 'Heart Lab', pick: () => location.assign(labBase + '/heart') },
+]);
 $('simBtn').onclick = () => openMenu($('simBtn'), [
   { label: 'Off: use the headsets', on: simMode === 'off', pick: () => setSimMode('off') },
   { label: 'Random: drifts by itself', on: simMode === 'random', pick: () => setSimMode('random') },
   { label: 'Cursor: left-right and up-down', on: simMode === 'cursor', pick: () => setSimMode('cursor') },
 ]);
 $('rawFilter').onclick = () => { rawState.filtered = !rawState.filtered; $('rawFilter').textContent = 'Filter: ' + (rawState.filtered ? 'On' : 'Off'); $('rawFilter').classList.toggle('on', !rawState.filtered); sendRaw(); };
-$('rawHead').onclick = () => openMenu($('rawHead'), rawState.names.map(nm => ({ label: nm, on: nm === (rawState.view && rawState.view.headset), pick: () => { rawState.headset = nm; sendRaw(); } })));
+$('rawHead').onclick = () => openMenu($('rawHead'), rawState.names.map(nm => ({ label: nm, on: nm === (modes[mode].test ? checkState.headset : (rawState.view && rawState.view.headset)), pick: () => { if (modes[mode].test) { checkState.headset = nm; checkState.manual = true; chk.cur = null; chk.alpha = []; chk.muscle = []; test.on = false; test.result = null; } else { rawState.headset = nm; sendRaw(); } } })));
 $('tugReset').onclick = () => { U.PX = 0; bv = 0; flash = 0; score[0] = score[1] = 0; };
 $('barsBtn').onclick = () => { barsOn.checked = !barsOn.checked; toggleBars(); };
 
