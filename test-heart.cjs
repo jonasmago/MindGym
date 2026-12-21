@@ -4,7 +4,7 @@ const source = require('node:fs').readFileSync(__dirname+'/heart.html','utf8').s
 const fields = {}
 const document = { getElementById: id => fields[id] ??= {click(){}}, querySelector:()=>({getContext:()=>new Proxy({}, {get:()=>()=>{}})}) }
 const {parseRR,decode,show,receiveMeasurement,clearLive} = require('node:vm').runInNewContext(source+'\n;({parseRR,decode,show,receiveMeasurement,clearLive})',
-  {document, performance, devicePixelRatio:1, addEventListener(){}, clearTimeout})
+  {document, location:{hash:""}, performance, devicePixelRatio:1, addEventListener(){}, clearTimeout})
 const rows=parseRR('Example Session 1 at 11:32 am 3 points\r\n800\r\n850\r\n800')
 show(rows,'Test')
 assert.equal(fields.rmssd.textContent,'50.0')
@@ -20,7 +20,7 @@ assert.throws(()=>read([16,75,10]))
 const send = bytes => receiveMeasurement(new DataView(Uint8Array.from(bytes).buffer),'Test')
 send([0x14,80,0,3,0,3])
 assert.equal(fields.rate.textContent,80)
-assert.match(fields.caption.textContent,/Unverified BPM.*750 ms/)
+assert.match(fields.caption.textContent,/Unverified BPM.*750 ms.*Unverified trace/)
 assert.equal(fields.rmssd.textContent,'—')
 assert.equal(fields.count.textContent,0)
 send([0x16,80,0,3])

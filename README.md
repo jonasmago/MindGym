@@ -172,7 +172,7 @@ and noise can produce matches. Silent trials check the game logic but cannot
 exclude movement or audio interference. Test those separately before drawing
 conclusions about brain activity.
 
-## Experiments and Heart Lab v0.4
+## Experiments and Heart Lab v0.5
 
 The bottom panel’s Experiments menu opens Beat Detective or Heart Lab.
 For a second, local-only hub, run `python hub.py --local --port 9364`
@@ -194,7 +194,15 @@ a sensor advertising the Bluetooth Heart Rate Service. The sensor must send
 RR intervals for variability. A HeartMath sensor advertising the standard Heart Rate Service can stream
 BPM and RR intervals directly. The monitor may report poor contact alongside
 a nonzero rate. Heart Lab labels that rate unverified and pauses RMSSD until
-contact returns. This does not provide HeartMath’s proprietary coherence score.
+contact returns. The unverified graph displays reported intervals separately.
+This does not provide HeartMath’s proprietary coherence score.
+
+On macOS with Bleak and CoreBluetooth installed, use
+`python heart_live.py DEVICE_NAME` for a HeartMath monitor already connected
+to the Mac. Open the private loopback URL it prints. The temporary viewer
+stops when the monitor disconnects or after two minutes without a viewer.
+Check that BPM changes and the graph draws. A contact warning keeps RMSSD
+blank. Keep the URL private and out of logs.
 No login, additional dependencies or data upload are required. Run
 `node test-heart.cjs` for synthetic tests. For a manual check, import
 three rows of 800, 850 and 800 ms and expect 50.0 ms RMSSD.

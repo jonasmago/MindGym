@@ -25,7 +25,7 @@ summary{cursor:pointer}
 details{margin:12px 0;color:#cfc9dd;font-size:14px}
 </style>
 <main>
-<header><a href="/">← Mind Gym</a><a href="https://ideaflow.io/mindgym" target="_blank" rel="noopener noreferrer" title="Open the Mind Gym two-player demo on Ideaflow in a new tab">Web demo ↗</a><span>EXPERIMENT &nbsp; / &nbsp; v0.4</span></header>
+<header><a href="/">← Mind Gym</a><a href="https://ideaflow.io/mindgym" target="_blank" rel="noopener noreferrer" title="Open the Mind Gym two-player demo on Ideaflow in a new tab">Web demo ↗</a><span>EXPERIMENT &nbsp; / &nbsp; v0.5</span></header>
 <h1>Heart Lab</h1>
 <p>Explore the time between heartbeats. Import a HeartMath recording or pair a compatible Bluetooth monitor.</p>
 <nav>
@@ -52,7 +52,7 @@ details{margin:12px 0;color:#cfc9dd;font-size:14px}
 </main>
 <script>
 const $=id=>document.getElementById(id)
-let lastInterval=0
+let lastInterval=0, preview=[]
 let values=[], device=null, latest=null, label='', timeout
 function parseRR(text){
   const rows=text.trim().split(/\r\n?|\n/).map(s=>s.trim()).filter(Boolean)
@@ -77,18 +77,19 @@ function decode(view){
   return {bpm,rr,contact:(flags&4)===0 || !!(flags&2)}
 }
 function draw(){
-  const n=values.length
+  const series=preview.length?preview:values
+  const n=series.length
   let total=0,squares=0,min=Infinity,max=0
-  values.forEach((v,i)=>{
+  series.forEach((v,i)=>{
     total+=v
     if(i) squares+=(v-values[i-1])**2
     min=Math.min(min,v)
     max=Math.max(max,v)
   })
   $('rate').textContent=latest??(n?Math.round(60000*n/total):'—')
-  $('rmssd').textContent=n>1?Math.sqrt(squares/(n-1)).toFixed(1):'—'
-  $('count').textContent=n
-  $('caption').textContent=label+(n?' · Interval (ms) over '+(total/1000).toFixed(1)+' seconds':'')
+  $('rmssd').textContent=!preview.length && n>1?Math.sqrt(squares/(n-1)).toFixed(1):'—'
+  $('count').textContent=values.length
+  $('caption').textContent=label+(preview.length?' · Unverified trace':'')+(n?' · Interval (ms) over '+(total/1000).toFixed(1)+' seconds':'')
   const c=document.querySelector('canvas'), w=c.clientWidth,h=c.clientHeight
   c.width=w*devicePixelRatio
   c.height=h*devicePixelRatio
@@ -110,7 +111,7 @@ function draw(){
   }
   let t=0
   g.beginPath()
-  for(const v of values){
+  for(const v of series){
     t+=v
     g.lineTo(36+(w-38)*t/total,y(v))
   }
@@ -119,6 +120,7 @@ function draw(){
   g.stroke()
 }
 function stop(){
+  preview=[]
   clearTimeout(timeout)
   timeout=null
   const old=device
@@ -146,6 +148,7 @@ $('file').onchange=async e=>{
   }catch(err){$('message').textContent=err.message}
 }
 function clearLive(message){
+  preview=[]
   values=[]
   latest=null
   label='Bluetooth'
@@ -157,12 +160,16 @@ function receiveMeasurement(view,name){
   if(!bpm) return clearLive('No pulse reported. Check sensor contact.')
   const now=performance.now()
   const invalid=rr.some(v=>v<200 || v>3000)
+  if(contact || invalid || now-lastInterval>5000) preview=[]
   latest=bpm
   label='Bluetooth · '+(name||'Heart monitor')
   if(!contact || invalid){
     // Rate and interval quality are independent. Never join across a signal gap.
     values=[]
-    lastInterval=0
+    if(!contact && !invalid && rr.length){
+      preview=preview.concat(rr).slice(-300)
+      lastInterval=now
+    }
     if(!contact){
       label+=' · Unverified BPM'
       if(rr.length && !invalid) label+=' · Latest reported interval '+Math.round(rr[rr.length-1])+' ms'
@@ -210,6 +217,22 @@ $('pair').onclick=async()=>{
 }
 addEventListener('pagehide',stop)
 addEventListener('resize',draw)
-$('demo').click()
+if(/^#live=[A-Za-z0-9_-]{32}$/.test(location.hash)){
+  const stream=new EventSource('/stream/'+location.hash.slice(6))
+  document.querySelector('header a').href='http://127.0.0.1:9364/'
+  document.querySelector('nav').hidden=true
+  document.querySelector('nav').style.display='none'
+  document.querySelector('h1 + p').textContent='Live from your HeartMath sensor via Bluetooth on this Mac.'
+  document.querySelector('details').open=false
+  document.querySelector('main > small').textContent='Live data stays on this Mac. Close this tab to stop viewing.'
+  clearLive('Waiting for your sensor…')
+  stream.onmessage=e=>{
+    clearTimeout(timeout)
+    timeout=setTimeout(()=>clearLive('No recent measurement.'),5000)
+    receiveMeasurement(new DataView(Uint8Array.from(JSON.parse(e.data)).buffer),'HeartMath')
+  }
+  stream.onerror=()=>{clearTimeout(timeout);clearLive('Local stream interrupted. Check the monitor.')}
+  addEventListener('pagehide',()=>stream.close())
+}else $('demo').click()
 </script>
 </html>
