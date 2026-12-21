@@ -24,12 +24,13 @@ Windows or Linux.
 
 Requires Python 3.10 or newer.
 
-    git clone https://github.com/jonasmago/MindGym.git
+    git clone --branch jacob/galaxy-audio https://github.com/jonasmago/MindGym.git
     cd MindGym
     python3 -m venv .venv
     .venv/bin/pip install -r requirements.txt
     .venv/bin/python hub.py --open
 
+If you downloaded the source ZIP, extract it and open the extracted folder instead of cloning.
 On a Mac you can double-click `start.command` instead; it does the same and
 installs on first run.
 

@@ -14,6 +14,7 @@ DESIGNS = {
     "v6": ("What if meditation gave you feedback?", "Explore the purpose of Mind Gym through solo and shared practice."),
     "v7": ("You sit still. Your mind has plans.", "Two breaths in, you’re halfway through an email. Coming back is one rep."),
     "v8": ("Mind Gym", "Listen to changes in your brain’s electrical activity as you meditate."),
+    "v9": ("Standalone Mind Gym", "Open a running local app or download the source from the project page."),
 }
 
 
@@ -64,6 +65,7 @@ async def gallery(request):
                 script = script[:script.index("  const particles=")] + script[script.index("  function draw("):]
             html = html.replace('<script src="/home.js"></script>', f"<script>{script}</script>")
         html = html.replace('href="/#', 'href="#')
+        html = html.replace('</style>', 'nav[aria-label="Homepage versions"]{flex-wrap:wrap;gap:10px 16px}</style>', 1)
         switcher = '<a href="/homepages">All versions</a>' + "".join(
             f'<a href="/homepages/{v}"' + (' aria-current="page"' if v == version else '') +
             f' title="{escape(name)}">{v.upper()}</a>' for v, (name, _) in sorted(DESIGNS.items()))
