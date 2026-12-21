@@ -12,6 +12,7 @@ DESIGNS = {
     "v4": ("Grow a tree", "Preview how time in a chosen EEG range adds up across sessions."),
     "v5": ("Can you light a star together?", "Explore the first Ideaflow project page through a two-player simulation."),
     "v6": ("What if meditation gave you feedback?", "Explore the purpose of Mind Gym through solo and shared practice."),
+    "v7": ("You sit still. Your mind has plans.", "Two breaths in, you’re halfway through an email. Coming back is one rep."),
 }
 
 
