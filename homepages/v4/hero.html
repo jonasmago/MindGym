@@ -1,0 +1,57 @@
+<style>
+#grove{width:100%;max-width:560px;margin:auto;display:block;text-align:center}
+#grove svg{display:block;width:100%;height:auto}
+#grove label{color:var(--muted);font-size:14px}
+#grove output{color:var(--mint)}
+#grove input{accent-color:var(--mint)}
+#grove figcaption{margin:auto}
+#home .hero em{color:var(--mint)}
+#home .hero .primary{background:var(--mint)}
+</style>
+<div class="hero">
+<div>
+<div class="eyebrow">Solo practice &nbsp; / &nbsp; Tree of Life</div>
+<h1>Grow a tree,<br><em>day by day.</em></h1>
+<p class="lead">Choose a target range for your brainwaves. Every second your headband records in that range helps your tree grow. Take a day off whenever you like.</p>
+<div class="actions"><a class="pill primary" href="/play#practice">Start practice ↗</a><a class="pill" href="/play?demo#practice">Try the demo ↗</a></div>
+</div>
+<figure id="grove">
+<svg viewBox="0 0 500 315" role="img" aria-label="Practice tree preview">
+<defs><radialGradient id="haze"><stop stop-color="#3a7363"/><stop offset="1" stop-color="#080f19"/></radialGradient></defs>
+<ellipse cx="250" cy="164" rx="247" ry="159" fill="url(#haze)"/>
+<circle cx="327" cy="96" r="49" fill="#ffdfa4"/>
+<g id="groveTree"/>
+<path d="M0 285 Q240 238 500 285V315H0" fill="#080f19"/>
+<path d="M115 270 Q245 251 385 270" stroke="#7fc7a4" opacity=".3" fill="none"/>
+</svg>
+<figcaption><label for="minutes">Sample progress · <output id="amount"></output> in range</label>
+<input id="minutes" type="range" min="0" max="120" value="72">
+<div class="key"><span>First session</span><span>Two hours</span></div></figcaption>
+</figure>
+</div>
+<script>
+{
+  const slider=document.getElementById('minutes');
+  function grow(){
+    let seed=717, art='';
+    const rand=()=>{seed=seed*16807%2147483647;return seed/2147483647;};
+    const f=Math.sqrt(slider.value/120);
+    function twig(x,y,a,length,n){
+      const u=x+Math.sin(a)*length, v=y-Math.cos(a)*length;
+      art+=`<path d="M${x} ${y} L${u} ${v}" stroke="#ac8561" stroke-width="${n*1.2}" stroke-linecap="round"/>`;
+      if(n>1){
+        for(const sign of [-1,1])twig(u,v,a+sign*(.28+.4*rand()),length*(.71+.14*rand()),n-1);
+      }else{
+        for(let i=0;i<10;i++){
+          const fill=['#78c2a0','#365e55','#8ee4bb','#ffd58d','#4d9278'][i%5];
+          art+=`<circle cx="${u+rand()*28-14}" cy="${v+rand()*28-14}" r="${(2+4*rand())*(.3+.7*f)}" fill="${fill}" opacity=".85"/>`;
+        }
+      }
+    }
+    twig(250,268,0,23+43*f,2+Math.floor(6*f));
+    document.getElementById('groveTree').innerHTML=art;
+    document.getElementById('amount').textContent=slider.value+' min';
+  }
+  slider.oninput=grow;grow();
+}
+</script>

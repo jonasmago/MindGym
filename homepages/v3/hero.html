@@ -1,0 +1,63 @@
+<style>
+#duo{align-self:center;display:block;text-align:center;margin:0 auto;width:min(96%,510px);background:radial-gradient(ellipse at 50% 32%,#1c3151,transparent 68%)}
+#duo svg{width:100%;display:block}
+#duo .actions{justify-content:center;margin-top:12px}
+#duo button{font:inherit;cursor:pointer;background:transparent;color:var(--ink)}
+#duo button[aria-pressed=true]{background:var(--mint);color:var(--sky)}
+#duo progress{display:block;height:8px;width:80%;margin:15px auto;accent-color:var(--gold)}
+#duo output{display:block;min-height:42px;font-size:14px;color:var(--muted)}
+</style>
+<div class="hero">
+<div>
+<div class="eyebrow">Big Dipper &nbsp; / &nbsp; A two-player EEG game</div>
+<h1>Two players.<br><em>One sky.</em></h1>
+<p class="lead">Each headband measures one player’s brainwaves. Earn a star for every two seconds you both spend above your own resting alpha levels.</p>
+<div class="actions"><a class="pill primary" href="/play?game=dipper#co-op">Play together ↗</a><a class="pill" href="/play#practice">Play solo ↗</a></div>
+</div>
+<div id="duo">
+<svg viewBox="0 0 360 160" aria-label="Big Dipper with seven stars" role="img">
+<defs><radialGradient id="light"><stop stop-color="#fff9e0"/><stop offset=".2" stop-color="#ffcb7c" stop-opacity=".6"/><stop offset="1" stop-color="#ffc78a" stop-opacity="0"/></radialGradient></defs>
+<g id="skyDots"/><path d="M51 50 102 40 141 59 183 71 202 114 269 107 293 52 183 71" fill="none" stroke="#94b0d2" opacity=".53"/>
+<g id="points"/></svg>
+<span class="eyebrow">Simulation · Switch on both signals</span>
+<div class="actions"><button class="pill" aria-pressed="false">Player 1 ↑</button><button class="pill" aria-pressed="false">Player 2 ↑</button></div>
+<progress max="2000" value="0" aria-label="Time above both baselines"></progress>
+<output aria-live="polite"></output>
+</div>
+</div>
+<script>
+{
+  const demo=document.getElementById('duo'), buttons=[...demo.querySelectorAll('button')];
+  const output=demo.querySelector('output'), bar=demo.querySelector('progress');
+  const points=[[51,50],[102,40],[141,59],[183,71],[202,114],[269,107],[293,52]];
+  document.getElementById('skyDots').innerHTML=Array.from({length:180},(_,i)=>
+    `<circle cx="${i*97%360}" cy="${i*i*37%157}" r=".6" fill="#c2dcff" opacity=".5"/>`).join('');
+  let lit=0, start=0, frame;
+  function drawSky(){
+    document.getElementById('points').innerHTML=points.map(([x,y],i)=>
+      `<circle cx="${x}" cy="${y}" r="23" fill="url(#light)" opacity="${i<lit?1:.12}"/>
+       <circle cx="${x}" cy="${y}" r="3.5" stroke="#d5e4fe" fill="${i<lit?'#ffdf97':'#253959'}"/>`).join('');
+  }
+  function tick(t){
+    bar.value=Math.max(0,t-start);
+    if(bar.value===2000){
+      lit++;drawSky();start=t;if(lit<7)bar.value=0;
+      if(lit===7){
+        output.textContent='All seven stars are lit. Switch on both signals to play again.';
+        buttons.forEach(b=>b.setAttribute('aria-pressed','false'));return;
+      }
+      output.textContent=lit+' of 7 stars lit. Keep both signals above rest.';
+    }
+    frame=requestAnimationFrame(tick);
+  }
+  buttons.forEach(b=>b.onclick=()=>{
+    cancelAnimationFrame(frame);
+    if(lit===7){lit=0;bar.value=0;drawSky();}
+    b.setAttribute('aria-pressed',String(b.getAttribute('aria-pressed')!=='true'));
+    const together=buttons.every(el=>el.getAttribute('aria-pressed')==='true');
+    output.textContent=together?'Both above rest. Watch the next star.':'Waiting for both signals to rise above rest.';
+    if(together){start=performance.now()-bar.value;frame=requestAnimationFrame(tick);}
+  });
+  drawSky();output.textContent='Try it here without headbands.';
+}
+</script>

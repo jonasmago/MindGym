@@ -403,3 +403,16 @@ are excluded. The monitored duration appears beside the percentage.
 Run `python3 -m unittest`, `python3 smoke_players.py` and
 `python3 smoke_practice.py` to test classification, live UI updates, stale
 data, player selection and session summaries with synthetic signals.
+
+### Homepage archive (1.17)
+
+Open [Homepage versions](http://localhost:8876/homepages) to compare designs.
+The main page still uses the original Galaxy introduction. Preview controls
+use simulated data and do not touch the hub's EEG streams. Game links open
+the current app.
+
+Keep existing numbered directories under `homepages/` intact. For a new
+introduction add a fresh numbered directory with `hero.html` and a 1200×630
+`preview.png`, register it in `homepages.DESIGNS` and run `python3 smoke_home.py`.
+The previews share V1's frozen HTML and artwork. Archive a full copy of the
+shell and its assets for future designs that change more than the introduction.

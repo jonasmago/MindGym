@@ -25,6 +25,7 @@ from muse_charge import CACHE, initial_charge
 from aiohttp import WSMsgType, web
 from scipy.signal import butter, hilbert, iirnotch, sosfiltfilt, tf2sos, welch
 
+import homepages
 from layouts import LAYOUTS, layout_from_labels
 
 FS = 256               # shared rate that synchrony is computed at
@@ -783,6 +784,7 @@ def main():
         from muse_sim import EnobioSim
         hub.fake = EnobioSim().start()
     app = web.Application()
+    app.add_routes(homepages.routes())
     app.add_routes([web.get("/", hub.landing), web.get("/roadmap", hub.landing),
                     web.get("/home.js", hub.asset), web.get("/preview.png", hub.asset),
                     web.get("/play", hub.index), web.get("/ws", hub.ws_handler)])
