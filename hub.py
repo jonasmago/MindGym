@@ -750,7 +750,7 @@ class Hub:
         return web.Response(text=html, content_type="text/html", headers={"Cache-Control": "no-store"})
 
     async def asset(self, request):
-        files = {"/home.js": "home.js", "/preview.png": "docs/preview.png"}
+        files = {"/heart": "heart.html", "/home.js": "home.js", "/preview.png": "docs/preview.png"}
         return web.FileResponse(HERE / files[request.path], headers={"Cache-Control": "no-cache"})
 
     async def index(self, request):
@@ -786,7 +786,7 @@ def main():
     app = web.Application()
     app.add_routes(homepages.routes())
     app.add_routes([web.get("/", hub.landing), web.get("/roadmap", hub.landing),
-                    web.get("/home.js", hub.asset), web.get("/preview.png", hub.asset),
+                    web.get("/heart", hub.asset), web.get("/home.js", hub.asset), web.get("/preview.png", hub.asset),
                     web.get("/play", hub.index), web.get("/ws", hub.ws_handler)])
 
     async def start_tasks(app):
