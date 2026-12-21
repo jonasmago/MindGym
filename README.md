@@ -418,3 +418,8 @@ introduction add a fresh numbered directory with `hero.html` and a 1200×630
 `preview.png`, register it in `homepages.DESIGNS` and run `python3 smoke_home.py`.
 The previews share V1's frozen HTML and artwork. Archive a full copy of the
 shell and its assets for future designs that change more than the introduction.
+
+V6 (1.19) saves the purpose-led Ideaflow page. A version with a `content.html`
+file replaces the whole page body inside the archive navigation. Use it for
+designs without the shared session directory. Keep the preview free of site
+analytics and live device data.

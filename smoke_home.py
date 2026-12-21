@@ -22,17 +22,21 @@ def check_home(base):
         page.locator('#strength').press('Home')
         assert page.input_value('#strength') == '0'
         page.click('a[href="/homepages"]')
-        assert page.locator('.compare a').count() >= 4
-        for v in ('v1', 'v2', 'v3', 'v4', 'v5'):
+        assert page.locator('.compare a').count() >= 6
+        for v in ('v1', 'v2', 'v3', 'v4', 'v5', 'v6'):
             page.goto(base + '/homepages/' + v)
             assert page.locator('nav [aria-current]').inner_text() == v.upper()
             assert page.request.get(base + '/homepages/' + v + '/preview.png').ok
-            assert page.locator('#tree path').count() > 0
+            if v == 'v6':
+                assert 'meditation' in page.inner_text('h1')
+                assert not page.locator('#views').count()
+            else:
+                assert page.locator('#tree path').count() > 0
             if v == 'v3':
                 page.click('#duo button:first-child')
                 page.click('#duo button:last-child')
                 page.wait_for_function("document.querySelector('#duo output').textContent.includes('1 of 7')")
-            if v == 'v5':
+            if v in ('v5','v6'):
                 first, second = page.locator('.mg-inputs button').all()
                 first.click()
                 assert page.eval_on_selector('#mg-time', 'el=>el.value') == 0
