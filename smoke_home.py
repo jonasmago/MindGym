@@ -15,6 +15,7 @@ def check_home(base):
         page.add_init_script("window.WebSocket=class {send(){} close(){}}")
         page.goto(base + '/')
         assert page.locator('#home').is_visible()
+        assert page.locator('nav a[target="_blank"]').get_attribute('href') == 'https://ideaflow.io/mindgym'
         assert page.locator('#views a').count() == 11
         for width in (320, 390, 840, 1024, 1200, 1440):
             page.set_viewport_size({'width': width, 'height': 850})
@@ -56,7 +57,8 @@ def check_home(base):
         assert page.request.get(base + '/preview.png').headers['content-type'] == 'image/png'
         page.click('a[href*="game=hoop"]')
         page.wait_for_function("document.title.includes('Resonance Hoop') && document.title.includes('demo')")
-        page.click('#top a')
+        assert page.locator('#top a[target="_blank"]').get_attribute('href') == 'https://ideaflow.io/mindgym'
+        page.click('#top a[href="/"]')
         page.wait_for_selector('#home')
         page.click('a[href="/play?fit=live#galaxy"]')
         page.wait_for_selector('#fitPanel[open]')

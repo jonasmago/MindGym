@@ -99,10 +99,12 @@ footer{border-top:1px solid var(--edge);padding:30px 0 50px;color:var(--muted);f
   .chapter{grid-template-columns:1fr}
   nav{gap:16px}
 }
-@media(max-width:600px){
+@media(max-width:740px){
   header{flex-wrap:wrap;gap:14px;padding:20px 0}
-  header nav{order:2;width:100%;justify-content:space-between}
+  header nav{gap:8px;flex-wrap:wrap;order:2;width:100%;justify-content:space-between}
   header .pill{padding:7px 13px}
+}
+@media(max-width:600px){
   .actions a{padding:11px 15px;font-size:14px}
   .actions{gap:10px}
   .shelf a span{text-align:right}
@@ -114,7 +116,7 @@ footer{border-top:1px solid var(--edge);padding:30px 0 50px;color:var(--muted);f
 <div class="wrap">
 <header>
 <a class="brand" href="/"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" aria-hidden="true"><ellipse cx="20" cy="20" rx="19" ry="8" transform="rotate(-36 20 20)"/><ellipse cx="20" cy="20" rx="19" ry="8" transform="rotate(36 20 20)"/><circle cx="20" cy="20" r="3" fill="currentColor"/></svg>Mind Gym</a>
-<nav aria-label="Main"><a href="/#sessions">Sessions</a><a href="/#setup">Setup</a><a href="/roadmap" id="roadLink">Roadmap</a></nav>
+<nav aria-label="Main"><a href="/#sessions">Sessions</a><a href="/#setup">Setup</a><a href="/roadmap" id="roadLink">Roadmap</a><a href="https://ideaflow.io/mindgym" target="_blank" rel="noopener noreferrer" title="Open the Mind Gym two-player demo on Ideaflow in a new tab">Web demo ↗</a></nav>
 <a class="pill" href="/play?fit=live#galaxy">Check fit ↗</a>
 </header>
 <main id="home">
@@ -184,7 +186,7 @@ footer{border-top:1px solid var(--edge);padding:30px 0 50px;color:var(--muted);f
 <div class="intro"><div class="eyebrow">Mind Gym &nbsp; / &nbsp; Roadmap</div>
 <h1>Where we’re <em>going.</em></h1>
 <p>We’re building ways to see, hear and share EEG signals. Here’s what works today and which ideas still need testing.</p></div>
-<section class="chapter"><div><span class="num">Available · v1.22</span><h2>Play today</h2></div>
+<section class="chapter"><div><span class="num">Available · v1.23</span><h2>Play today</h2></div>
 <div><article><h3><a href="/play?fit=demo#galaxy">Headset setup ↗</a></h3><p>Choose a headset, name it, see the battery level and check each electrode. Save separate resting baselines for eyes open and closed.</p></article>
 <article><h3><a href="/play?demo#practice">Solo practice ↗</a></h3><p>Grow a tree across two hours of practice or build constellations. Local profiles keep separate histories. Guest skips session logging.</p></article>
 <article><h3><a href="/play?demo&game=hoop#co-op">Two-player games ↗</a></h3><p>Five games each have two versions. Try Resonance Hoop with gravity on or off, or build a chord in Duet.</p></article>
@@ -199,7 +201,7 @@ footer{border-top:1px solid var(--edge);padding:30px 0 50px;color:var(--muted);f
 <article><h3>What the measures mean</h3><p>A practice tree represents time spent in a chosen EEG range. It cannot establish brain growth, productivity or the quality of a meditation session.</p></article>
 </div></section>
 </main>
-<footer><span>Mind Gym &nbsp; · &nbsp; v1.22</span><a href="/homepages">Homepage versions</a><a href="/">Home</a><a href="/roadmap">Roadmap</a><a href="/play?demo#practice">Try without a headset ↗</a></footer>
+<footer><span>Mind Gym &nbsp; · &nbsp; v1.23</span><a href="/homepages">Homepage versions</a><a href="/">Home</a><a href="/roadmap">Roadmap</a><a href="/play?demo#practice">Try without a headset ↗</a></footer>
 </div>
 <script src="/home.js"></script>
 </body>
