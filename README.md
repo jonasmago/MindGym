@@ -2,6 +2,8 @@
 
 [Try the two-player simulation on Ideaflow.io](https://www.ideaflow.io/mindgym) without a headset.
 
+[Research notes](docs/research/README.md) cover eye gazing, interbrain synchrony and proposed experiments on work rhythms.
+
 <p align="center">
   <img src="docs/brain.gif" width="49%" alt="A 3D fibre-tract brain with glowing bonds between electrodes">
   <img src="docs/galaxy.gif" width="49%" alt="A cloud of 150,000 points gathering into a spiral galaxy">
