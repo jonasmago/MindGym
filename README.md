@@ -204,9 +204,34 @@ Sound starts off. The Sound menu includes volume and a guide for each view.
 - **Tones** keeps the original side tones, moving hum and goal chime in Tug of war.
 - **Compass** plays low taps on the left, a middle note at center and high taps
   on the right. Taps accelerate toward either goal. Pitch also works in mono.
-- In visualizers, Tones follows level with loudness and Compass with pitch.
+- In paired visualizers, Tones follows level with loudness and Compass with pitch.
   Synchrony uses the shared level. Brain and Network follow the displayed
   headset's marker. Diagnostic views mute this feedback.
+
+### Solo sound (1.20)
+
+Open [Solo Galaxy](http://localhost:8876/play?simulate=solo#galaxy) and
+choose **Sound**. Move **Solo level** from 0 to 100. Rest is 50. Choose
+**Simulate → Off** to return to the headset. For two connected headsets,
+select one under **Players** to hear just that player.
+
+| Sound | What happens as the selected marker increases |
+|---|---|
+| Tones | A continuous tone glides down an octave with the default Lower setting. |
+| Pulse | Tick spacing grows from 0.36 to 1.44 seconds. |
+| Compass | Tick spacing shrinks from 1.44 to 0.36 seconds. |
+| Even taps | Tick spacing stays at 0.72 seconds. |
+
+**Pitch** is independent of tick speed. Lower is the default. Higher reverses
+it and Fixed removes pitch changes. Tones with Fixed uses the original
+volume feedback. Even taps with Higher recreates the original solo Compass.
+The browser remembers pitch direction and starts muted. Pitch follows the
+selected marker level, usually alpha power. It does not measure meditation depth.
+
+Solo audio applies to Galaxy, Aurora, Kaleidoscope, Brain and Network.
+The solo slider works in the first three. Tug of war and paired games keep
+their own cues. Run `python3 smoke_sound.py` with Playwright and Chromium
+to verify tuning, tick direction, muting and stereo recovery.
 
 Smoke check without hardware on a separate hub: open
 `/?simulate=cursor#tug-of-war`. Move bottom right for a strong left player,

@@ -22,6 +22,19 @@
   .menu button:hover{background:rgba(255,255,255,.1)}
   .menu button.on{background:#e8e8f0;color:#05060a}
   #panel .lbl{opacity:.6}
+  #soloDemo{color:#9ee6d4;font-variant-numeric:tabular-nums}
+  #soloDemo output{min-width:3ch}
+  #soloDemo input,.soloSound input{accent-color:#85d8c0}
+  .menu.soloSound{width:min(318px,calc(100vw - 32px));box-sizing:border-box;padding:10px;background:#0d1625}
+  .soloSound .soundTitle{padding:7px 11px;color:#9de5d0;font-size:12px;letter-spacing:.03em}
+  .soloSound button{border-radius:11px;padding:8px 11px}
+  .soloSound small{margin:2px 0 0}
+  .soloSound .directions{display:flex;gap:4px}
+  .soloSound .directions button{font-size:12px;padding:6px 9px;border:1px solid #ffffff36;border-radius:20px}
+  .soloSound .pitchRow{display:flex;align-items:center;justify-content:space-between;padding:5px 12px}
+  .soloSound label,.soloSound .pitchRow{margin-top:4px;border-top:1px solid #ffffff22;padding-top:12px}
+  .soloSound .on{font-weight:550}
+  .soloSound button:hover:not(.on){background:#1b3147}
   #panel{position:fixed;bottom:12px;left:16px;right:16px;display:flex;gap:18px;flex-wrap:wrap;align-items:center;background:rgba(10,12,20,.7);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:10px 14px}
   #panel label{display:flex;gap:8px;align-items:center}
   #panel [hidden]{display:none}
@@ -206,7 +219,7 @@
   <form id="newPerson" hidden><h2>Create a local profile</h2><p>Anyone using this browser can see these summaries. Choose Guest to leave no history.</p><input id="personName" placeholder="First name or nickname" aria-label="Profile name" maxlength="24" required><button class="mint">Create</button></form>
  </dialog>
 </section>
-<div id="top" class="ui"><a href="/" title="Mind Gym home" style="text-decoration:none;color:inherit"><b>‹ MIND GYM <small>1.19</small></b></a></div>
+<div id="top" class="ui"><a href="/" title="Mind Gym home" style="text-decoration:none;color:inherit"><b>‹ MIND GYM <small>1.20</small></b></a></div>
 <div id="links" role="status" aria-live="polite" aria-atomic="true"></div>
 <div id="hint" class="ui"></div>
 <div id="panel" class="ui">
@@ -253,6 +266,7 @@
   <button id="bands">Headsets ▾</button>
   <button id="rawFilter" hidden>Filter: On</button>
   <button id="rawHead" hidden>Headset ▾</button>
+  <label id="soloDemo" hidden>Solo level <input id="soloLevel" type="range" min="0" max="100" value="50" aria-label="Simulated solo marker level"><output for="soloLevel" id="soloValue">50</output></label>
   <button id="simBtn">Simulate: Off ▾</button>
   <input type="checkbox" id="barsOn" hidden>
   <button id="barsBtn">Metric bars</button>
@@ -435,7 +449,8 @@ let tugPause = '', together = { level: 0, note: '', pairs: [] };
 function setSingle(v) {
   if (v === single) return;
   single = v;
-  updateControls();
+  if(openMenuEl?.anchor===$('tugSound'))closeMenu();
+  soundLabel();updateControls();
 }
 // Use the stream identity for selection and storage. Labels never change team order.
 let players = [], lastPacket = -Infinity, calibrating = false;
@@ -957,7 +972,7 @@ function onData(d) {
   players = ps; lastPacket = now; calibrating = d.calibration.active;
   showConnections();
   openMenuEl?.refresh?.();
-  setSingle(simMode==='off' && !waiting && (solo || ps.length===1 || oneView(view)));
+  setSingle(simMode==='solo' || (simMode==='off' && !waiting && (solo || ps.length===1 || oneView(view))));
   together = { level: 0, note: '', pairs: d.pairs || [] };
   tugPause = '';
   if (simMode !== 'off') {
@@ -1093,8 +1108,16 @@ function setSimMode(v) {
     lastPacket=-Infinity;
     T.a=T.b=T.sync=0;
   }
-  simMode = v; syncGameURL(); refreshGame(); resetGame();
-  $('simBtn').textContent = 'Simulate: ' + { off: 'Off', demo: 'Demo', random: 'Random', cursor: 'Cursor' }[v] + ' ▾';
+  const wasSolo=simMode==='solo';
+  simMode = v;
+  $('soloDemo').hidden=v!=='solo';
+  if(v==='solo' || wasSolo){
+    setSingle(v==='solo');
+    updateSignal(performance.now()/1000);
+    showConnections();
+  }
+  syncGameURL(); refreshGame(); resetGame();
+  $('simBtn').textContent = 'Simulate: ' + { off: 'Off', demo: 'Demo', solo: 'Solo', random: 'Random', cursor: 'Cursor' }[v] + ' ▾';
   $('simBtn').classList.toggle('on', v !== 'off');
   sendSimulate(); sendConn();
 }
@@ -1102,8 +1125,12 @@ addEventListener('pointermove', e => {
   pointer = [e.clientX / innerWidth, 1 - e.clientY / innerHeight];
   if (simMode === 'cursor' && performance.now() - lastDrive > 120) { lastDrive = performance.now(); sendSimulate(); }
 });
+$('soloLevel').oninput=()=>{ $('soloValue').value=$('soloLevel').value; };
 function updateSignal(t) {
-  if (simMode==='demo') {
+  if(simMode==='solo'){
+    T.a=T.sync=Number($('soloLevel').value)/100;
+    T.b=.5;
+  } else if (simMode==='demo') {
     T.a=.62+.24*Math.sin(t*1.32);
     T.b=.63+.23*Math.sin(t*1.32+1.2*Math.cos(t*.45));
     if (second && modes[mode].coop) variantDemo(t);
@@ -1331,6 +1358,31 @@ function chime(pan) {
 const swell = v => Math.min(1, Math.max(0, (v - .5) / .4)) ** 1.5;
 // Compass uses pitch as well as stereo so a single speaker still conveys direction.
 let soundMode = 'Off', nextBeat = 0, volume = .42;
+// Solo visualizers use the smoothed marker, with rest at 0.5. One octave
+// across the range. Use detune so the three partials keep their ratios.
+let soloPitch='Lower', soloTicks='Pulse', beatPhase=1, beatTime=null;
+try{
+  const saved=localStorage.getItem('soloPitch');
+  if(['Lower','Higher','Fixed'].includes(saved))soloPitch=saved;
+}catch{}
+function soloAudio(m){
+  return !!m && !m.tug && !m.pair && !m.overlay && (single || m.brain);
+}
+function soloMapping(level,pitch,ticks){
+  const offset=Math.max(0,Math.min(1,level))-.5;
+  const direction=pitch==='Lower'?-1:pitch==='Higher'?1:0;
+  const rate=ticks==='Pulse'?-1:ticks==='Compass'?1:0;
+  return {cents:1200*direction*offset, interval:.72*2**(-2*rate*offset)};
+}
+function resetPulse(){beatPhase=1;beatTime=null;nextBeat=0;}
+function soloTap(t,mapping){
+  // Integrate pulse phase so a new level changes the current gap immediately.
+  if(beatTime!==null)beatPhase+=Math.min(1,(t-beatTime)/mapping.interval);
+  beatTime=t;
+  if(beatPhase<1)return;
+  beatPhase-=1;
+  strike(196*Math.SQRT2*2**(mapping.cents/1200),0,.23,Math.min(.55,mapping.interval*.9));
+}
 function strike(hz, pan, gain, duration, type='sine') {
 
   const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain(), p = actx.createStereoPanner();
@@ -1343,6 +1395,7 @@ function missingSignal() {
   if (simMode !== 'off') return '';
   if (!live || performance.now() - lastPacket > 1800) return 'Waiting for live data';
   if (tugPause.startsWith('Paused')) return tugPause;
+  if (soloAudio(modes[mode]) && players[0]?.fresh===false) return 'Waiting for fresh data';
   if (!players.length) return 'Waiting for headsets';
   return '';
 }
@@ -1351,23 +1404,41 @@ function updateSound() {
   if (!snd.n || now < snd.next) return;
   snd.next = now + 50;
   const t = actx.currentTime, set = (param, v, tc = .12) => param.setTargetAtTime(v, t, tc);
+  const solo=soloAudio(m);
+  if(solo!==snd.solo){
+    snd.solo=solo;resetPulse();soundLabel();
+    if(openMenuEl?.anchor===$('tugSound'))closeMenu();
+  }
   const playing = snd.on && !calibrating && !document.hidden && (!m.overlay || m.coop) && !missingSignal() &&
     (simMode !== 'off' || (!calibrating && !(m.tug && tugPause) && !(m.pair && syncPause())));
   const {out,a,b,orb} = snd.n;
   set(out.gain, playing ? volume : 0, .035);
+  if(!solo || !playing) { beatPhase=1;beatTime=null; }
+  if(!solo && snd.detuned){
+    for(const o of a.oscs)set(o.detune,0,.025);
+    snd.detuned=false;
+  }
   if (m.coop) { if (playing) coopAudio(t,set); return; }
   const classic = soundMode === 'Tones', x = Math.max(-1, Math.min(1, U.PX));
   // The Brain and Network views render one stream, even in paired play.
   const focused = m.brain && simMode === 'off' && players.find(p => p.name === BR.info?.headset);
   const level = m.pair ? S.sync : focused ? focused.levels[markerEl.value] : S.a;
+  const mapping=solo ? soloMapping(level,soloPitch,soloTicks) : null;
+  if(solo && classic){
+    for(const o of a.oscs)set(o.detune,mapping.cents,.18);
+    snd.detuned=true;
+  }
   const gain = v => m.tug ? .45 * swell(v) : .035 + .21 * v;
-  set(a.g.gain, classic ? gain(level) : 0);
+  // Pitch-only feedback stays audible at both ends. Fixed restores the volume mapping.
+  set(a.g.gain, classic ? (solo && soloPitch!=='Fixed' ? .15 : gain(level)) : 0);
   set(a.p.pan, m.pair || m.brain || (single && !m.tug) ? 0 : -.85);
   set(b.g.gain, classic && !single && !m.pair && !m.brain ? gain(S.b) : 0);
   set(orb.p.pan, x * .9);
   set(orb.oscs[0].frequency, 330 * 2 ** Math.abs(x));
   set(orb.g.gain, classic && m.tug && !flash ? .05 + .1 * Math.abs(x) : 0);
-  if (!playing || classic || t < nextBeat) return;
+  if (!playing || classic) return;
+  if(solo){soloTap(t,mapping);return;}
+  if(t<nextBeat)return;
   if (m.tug) {
     if (flash) return;
     const distance = Math.abs(x);
@@ -1382,16 +1453,86 @@ function updateSound() {
   }
 }
 document.addEventListener('visibilitychange', () => {
-  if (snd.n && document.hidden) snd.n.out.gain.setTargetAtTime(0,actx.currentTime,.025);
+  if (snd.n && document.hidden) {
+    resetPulse();snd.n.out.gain.setTargetAtTime(0,actx.currentTime,.025);
+  }
 });
 function selectSound(name) {
-  soundMode = name; snd.on = name !== 'Off'; nextBeat = snd.next = 0;
+  soundMode = name; snd.on = name !== 'Off'; resetPulse();snd.next=0;
+  snd.solo=soloAudio(modes[mode]);
   if (snd.on) { if (!snd.n) snd.n = soundNodes(); actx.resume(); }
   else if (snd.n) snd.n.out.gain.setTargetAtTime(0,actx.currentTime,.02);
+  soundLabel();
+}
+function soundLabel(){
+  const name=soundMode==='Compass' && soloAudio(modes[mode]) ? soloTicks : soundMode;
   $('tugSound').textContent = 'Sound · ' + name + ' ▾';
   $('tugSound').classList.toggle('on', snd.on);
 }
+function addVolume(menu){
+  const label=document.createElement('label'),slider=document.createElement('input');
+  label.textContent='Volume';slider.type='range';slider.min=0;slider.max=1;slider.step=.01;
+  slider.value=volume;slider.oninput=()=>volume=+slider.value;
+  label.append(slider);menu.append(label);
+}
+function soloSoundMenu(){
+  openMenu($('tugSound'),[],menu=>{
+    menu.classList.add('soloSound');
+    const title=document.createElement('div');
+    title.className='soundTitle';
+    title.textContent='Solo · As '+markerEl.selectedOptions[0].textContent.toLowerCase()+' rises';
+    menu.append(title);
+    const modesList=[
+      ['Off','Mute feedback.'],
+      ['Tones','Continuous tone. Choose Fixed for volume only.'],
+      ['Pulse','Ticks slow down.'],
+      ['Compass','Ticks speed up.'],
+      ['Even taps','One tick every 0.72 seconds.']
+    ];
+    const highlight=(button,on)=>{
+      button.classList.toggle('on',on);button.setAttribute('aria-pressed',String(on));
+    };
+    const choices=modesList.map(([name,help])=>{
+      const b=document.createElement('button'), detail=document.createElement('small');
+      b.textContent=name;detail.textContent=help;b.append(detail);
+      b.onclick=()=>{
+        const ticks=name!=='Off' && name!=='Tones';
+        if(ticks)soloTicks=name;
+        selectSound(ticks?'Compass':name);refresh();
+      };
+      menu.append(b);return b;
+    });
+    const row=document.createElement('div'),group=document.createElement('span');
+    row.className='pitchRow';
+    row.textContent='Pitch';group.className='directions';
+    group.setAttribute('role','group');group.setAttribute('aria-label','Pitch direction');
+    const buttons=['Lower','Higher','Fixed'].map(name=>{
+      const b=document.createElement('button');b.textContent=name;
+      b.onclick=()=>{
+        soloPitch=name;
+        try{localStorage.setItem('soloPitch',name);}catch{}
+        refresh();
+      };
+      group.append(b);return b;
+    });
+    row.append(group);menu.append(row);
+    function refresh(){
+      const active=soundMode==='Compass'?soloTicks:soundMode;
+      choices.forEach((b,i)=>highlight(b,modesList[i][0]===active));
+      buttons.forEach(b=>highlight(b,b.textContent===soloPitch));
+    }
+    if(simMode==='solo'){
+      const demo=document.createElement('label'), range=$('soloLevel').cloneNode();
+      range.removeAttribute('id');range.setAttribute('aria-label','Preview solo level');
+      range.value=$('soloLevel').value;
+      range.oninput=()=>{ $('soloLevel').value=range.value;$('soloLevel').oninput(); };
+      demo.append('Solo level',range);menu.append(demo);
+    }
+    refresh();addVolume(menu);
+  });
+}
 $('tugSound').onclick = () => {
+  if(soloAudio(modes[mode]))return soloSoundMenu();
   const tug = modes[mode].tug, one = modes[mode].pair || modes[mode].brain || single;
   const source = modes[mode].pair ? 'Together level' : modes[mode].brain ? 'Displayed headset marker' : single ? 'Your marker' : 'Left and right markers';
   const options = modes[mode].coop ? [
@@ -1405,12 +1546,12 @@ $('tugSound').onclick = () => {
     ['Compass', tug ? 'Low taps mean left, high taps mean right. Center is a middle note. Faster taps mean closer to a goal.' :
       source + (one ? ' controls pitch.' : ' control pitch.') + ' Higher means stronger.' + (one ? '' : ' Low register left, high register right.')]
   ];
-  openMenu($('tugSound'), options.map(([label,help]) => ({label,help,on:soundMode === label,pick:()=>selectSound(label)})), menu => {
-    const label = document.createElement('label'), slider = document.createElement('input');
-    label.textContent = 'Volume'; slider.type = 'range'; slider.min = 0; slider.max = 1; slider.step = .01;
-    slider.value = volume; slider.oninput = () => volume = +slider.value;
-    label.append(slider); menu.append(label);
-  });
+  if(supportsSoloPreview(modes[mode]))options.push(
+    ['Try solo sound','Use a simulated marker to compare pitch and tick speed.']);
+  openMenu($('tugSound'), options.map(([label,help]) => ({label,help,on:soundMode === label,pick:()=>{
+    if(label==='Try solo sound'){setSimMode('solo');soloSoundMenu();}
+    else selectSound(label);
+  }})), addVolume);
 };
 
 let twin = true;
@@ -1635,7 +1776,7 @@ function syncGameURL() {
   else url.searchParams.delete('v');
   if (simMode==='demo') url.searchParams.set('demo','1');
   else url.searchParams.delete('demo');
-  if (['cursor','random'].includes(simMode)) url.searchParams.set('simulate',simMode);
+  if (['cursor','random','solo'].includes(simMode)) url.searchParams.set('simulate',simMode);
   else url.searchParams.delete('simulate');
   if (url.href!==location.href) history.replaceState(null,'',url);
 }
@@ -2659,10 +2800,12 @@ function hintFor(mm) {
   return !single || mm.overlay ? mm.hint
     : mm.solo || (mm.brain ? mm.hint : 'Single player. ' + mm.hint.replace(/Team A/g, 'Your marker').replace(/Team B/g, 'Your second marker').replace(/being above rest together/g, 'a high marker'));
 }
+function supportsSoloPreview(m){return !!m && !m.tug && !m.overlay && !m.pair && !m.brain;}
 function setMode(i) {
+  if(simMode==='solo' && !supportsSoloPreview(modes[i]))setSimMode('off');
   if (i!==mode && simMode==='demo' && (!modes[i].coop || modes[mode]?.practice)) setSimMode('off');
   practice.enter(!!modes[i].practice);
-  mode = i;
+  mode = i; soundLabel();
   if (modes[i].coop || location.hash==="#co-op") syncGameURL();
   document.title = modes[i].name + ' — Mind Gym';
   const hash = '#' + modes[i].name.toLowerCase().replace(/[^a-z]+/g, '-');
@@ -2717,6 +2860,7 @@ for (const sel of document.querySelectorAll('#panel select')) {
 }
 $('simBtn').onclick = () => openMenu($('simBtn'), [
   { label: 'Off: use the headsets', on: simMode === 'off', pick: () => setSimMode('off') },
+  ...(supportsSoloPreview(modes[mode]) ? [{label:'Solo · Level slider',help:'Drag to hear how one signal changes the sound.',on:simMode==='solo',pick:()=>setSimMode('solo')}] : []),
   { label: 'Random: drifts by itself', on: simMode === 'random', pick: () => setSimMode('random') },
   { label: 'Cursor: left-right and up-down', on: simMode === 'cursor', pick: () => setSimMode('cursor') },
 ]);
@@ -3132,6 +3276,7 @@ if (!gl) {
   resize(); fromHash();
   // Demo links: ?simulate=random (or cursor) starts without hardware, ?bars shows the metric bars.
   const query = initialQuery;
+  if (query.get('simulate')==='solo' && supportsSoloPreview(modes[mode])) setSimMode('solo');
   if (['random', 'cursor'].includes(query.get('simulate'))) setSimMode(query.get('simulate'));
   if (modes[mode].coop) {
     if (Object.hasOwn(games,query.get('game'))) game=query.get('game');
