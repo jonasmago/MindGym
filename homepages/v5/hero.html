@@ -1,0 +1,109 @@
+<style>
+.mg-stage{position:relative;isolation:isolate;display:grid;align-items:center;grid-template-columns:46% 51%;gap:3%;padding:60px 0 75px;min-height:560px}
+.mg-stage h1{font:normal clamp(50px,5.9vw,82px)/1.02 Georgia,serif;letter-spacing:-.055em;margin:22px 0 24px;color:#faf6e9}
+.mg-stage em{color:#ffd591;font-weight:400}
+.mg-stage p{color:#bccbda;font-size:clamp(16px,1.4vw,19px);line-height:1.55;max-width:39ch;margin:0}
+.mg-label,.mg-score{font:12px/1.4 ui-monospace,monospace;letter-spacing:.12em;text-transform:uppercase;color:#98e6cd}
+.mg-links{display:flex;gap:14px 24px;align-items:center;flex-wrap:wrap;margin-top:28px}
+.mg-links a{color:#f5eede;text-decoration:none;font-size:15px;border-bottom:1px solid #f5eede80}
+.mg-links a:first-child{background:#ffda9c;color:#0c1927;border-radius:30px;padding:12px 21px;font-weight:600;border:none}
+.mg-links a:hover{filter:brightness(1.1);text-decoration:underline}
+.mg-sky{text-align:center;position:relative}
+.mg-sky canvas{width:100%;height:auto;display:block;margin:0 auto -8px;mask-image:linear-gradient(to right,transparent,black 10%,black 90%,transparent)}
+.mg-score{display:flex;justify-content:space-between;align-items:center;letter-spacing:.06em;color:#b4c7e0}
+.mg-sky button{border:1px solid #a2bdda66;color:#dbeafb;border-radius:30px;padding:10px 18px;background:#101f30;font:inherit;cursor:pointer}
+.mg-sky button:hover{border-color:#f5cf8c}
+.mg-sky button:focus-visible{outline:2px solid white;outline-offset:3px}
+.mg-sky button[aria-pressed=true]{background:var(--beam);border-color:transparent;color:#081423}
+.mg-score button{border:none;text-decoration:underline;background:none;padding:6px;text-transform:uppercase;font-size:11px}
+.mg-inputs{display:flex;justify-content:center;gap:12px;margin:14px auto}
+.mg-sky output{display:block;color:#bdcde0;font-size:14px;min-height:42px}
+.mg-sky progress{display:block;width:68%;height:7px;margin:8px auto;accent-color:#ffd591}
+@media(max-width:840px){.mg-stage{grid-template-columns:100%;gap:32px;padding:40px 0}.mg-sky{width:min(100%,520px);margin:auto}.mg-stage h1{font-size:clamp(44px,10vw,72px)}.mg-sky button{font-size:14px;padding:10px 13px}.mg-score{font-size:10px}}
+</style>
+<div class="mg-stage">
+<div>
+<div class="mg-label">Mind Gym &nbsp; / &nbsp; EEG games</div>
+<h1>Can you light<br>a star <em>together?</em></h1>
+<p>You and a friend each wear a headband that measures your brain’s alpha rhythm. When both signals rise above your own resting levels, you earn a star for every two seconds together.</p>
+<div class="mg-links"><a href="/play?game=dipper#co-op">Play Big Dipper ↗</a><a href="/play#practice">Practice solo</a></div>
+</div>
+<div class="mg-sky">
+<div class="mg-score"><span>Simulation · <span id="mg-count">0 / 7 stars</span></span><button id="mg-reset">Reset</button></div>
+<canvas id="mg-night" width="1100" height="575" role="img" aria-label="Big Dipper with two simulated signals"></canvas>
+<progress id="mg-time" value="0" max="2" aria-label="Shared time toward the next star"></progress>
+<div class="mg-inputs">
+<button aria-pressed="false" style="--beam:#8ceacb">Player 1 ↑</button>
+<button aria-pressed="false" style="--beam:#c6b7ff">Player 2 ↑</button>
+</div>
+<output id="mg-message" aria-live="polite">Turn on both players to light a star. No headbands needed.</output>
+</div>
+</div>
+<script>
+(()=>{
+  const byId=id=>document.getElementById('mg-'+id);
+  const canvas=byId('night'),ctx=canvas.getContext('2d'),bar=byId('time');
+  const buttons=Array.from(document.querySelectorAll('.mg-inputs button'));
+  const points=[[86,98],[158,67],[219,86],[278,125],[322,190],[412,174],[454,79]];
+  const enabled=i=>buttons[i].getAttribute('aria-pressed')==='true';
+  let time=0,prev=0,frame=0,seed=75;
+  const rnd=()=>{seed=seed*16807%2147483647;return seed/2147483647;};
+  const backdrop=document.createElement('canvas');
+  backdrop.width=1100;backdrop.height=575;
+  const g=backdrop.getContext('2d');
+  g.scale(2,2);g.translate(275,123);g.rotate(-.29);
+  const nebula=g.createRadialGradient(0,0,2,0,0,285);
+  nebula.addColorStop(0,'#213760');nebula.addColorStop(1,'#080f1900');
+  g.save();g.scale(1,.44);g.fillStyle=nebula;g.fillRect(-290,-290,580,580);g.restore();
+  for(let i=0;i<4900;i++){
+    const x=rnd()*610-305,y=(rnd()+rnd()+rnd()-1.5)*(i%4?66:240);
+    g.fillStyle=i%7?'#c0deff':'#ffd997';g.globalAlpha=.06+rnd()**6*.8;
+    const r=.24+rnd()**5*1.2;g.fillRect(x,y,r,r);
+  }
+  ctx.scale(2,2);
+  function paint(t){
+    ctx.clearRect(0,0,550,288);ctx.drawImage(backdrop,0,0,550,287.5);
+    const lit=Math.floor(time/2);
+    for(let i=1;i<=7;i++){
+      const from=points[i-1], to=points[i%7||3];
+      ctx.beginPath();ctx.moveTo(...from);ctx.lineTo(...to);
+      ctx.strokeStyle=i<lit||lit===7?'#ffe6a9':'#7a9ebe99';ctx.lineWidth=1.3;ctx.stroke();
+    }
+    points.forEach(([x,y],i)=>{
+      const on=i<lit, power=on?1:i===lit?(time%2)/2:0;
+      const glow=ctx.createRadialGradient(x,y,0,x,y,14+34*power);
+      glow.addColorStop(0,on?'#fffde2':'#dae8ff');glow.addColorStop(.18,on?'#ffd38aab':'#9bbfff77');glow.addColorStop(1,'#ffcd8000');
+      ctx.fillStyle=glow;ctx.fillRect(x-50,y-50,100,100);
+      ctx.beginPath();ctx.arc(x,y,on?5:3,0,Math.PI*2);ctx.fillStyle=on?'#fffbe6':'#cee4ff';ctx.fill();
+      if(on){ctx.fillStyle='#fff6c8';ctx.fillRect(x-12,y-.55,24,1.1);ctx.fillRect(x-.55,y-13,1.1,26);}
+    });
+    ctx.strokeStyle='#70869f';ctx.setLineDash([4,6]);ctx.beginPath();ctx.moveTo(26,249);ctx.lineTo(524,249);ctx.stroke();ctx.setLineDash([]);
+    buttons.forEach((b,i)=>{
+      ctx.beginPath();ctx.strokeStyle=i?'#c6b7ff':'#8ceacb';ctx.lineWidth=2;
+      for(let x=27;x<=523;x++){
+        const u=x*.051+i*2+t*.002;
+        ctx.lineTo(x,249+(enabled(i)?-14:14)+6*Math.sin(u)+2*Math.cos(u*2.9));
+      }
+      ctx.stroke();
+    });
+    bar.value=lit===7?2:time%2;
+    byId('count').textContent=lit+' / 7 stars';
+  }
+  function tick(t){
+    const both=enabled(0)&&enabled(1);
+    if(both && prev)time=Math.min(14,time+Math.min(100,t-prev)/1000);
+    prev=t;paint(t);
+    if(time>=14){byId('message').textContent='You lit the Big Dipper together. Reset to play again.';return;}
+    if(both)frame=requestAnimationFrame(tick);
+  }
+  function update(){
+    cancelAnimationFrame(frame);prev=0;
+    byId('message').textContent=enabled(0)&&enabled(1)?'Both signals are above rest. Watch the stars light up.':
+      enabled(0)||enabled(1)?'Raise the other signal to keep going.':'Turn on both players to light a star. No headbands needed.';
+    tick(performance.now());
+  }
+  buttons.forEach((b,i)=>b.onclick=()=>{b.setAttribute('aria-pressed',String(!enabled(i)));update();});
+  byId('reset').onclick=()=>{time=0;buttons.forEach(b=>b.setAttribute('aria-pressed','false'));update();};
+  update();
+})();
+</script>

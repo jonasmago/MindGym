@@ -1,5 +1,7 @@
 # Mind Gym
 
+[Try the two-player simulation on Ideaflow.io](https://www.ideaflow.io/mindgym) without a headset.
+
 <p align="center">
   <img src="docs/brain.gif" width="49%" alt="A 3D fibre-tract brain with glowing bonds between electrodes">
   <img src="docs/galaxy.gif" width="49%" alt="A cloud of 150,000 points gathering into a spiral galaxy">
@@ -407,7 +409,7 @@ data, player selection and session summaries with synthetic signals.
 ### Homepage archive (1.17)
 
 Open [Homepage versions](http://localhost:8876/homepages) to compare designs.
-The main page still uses the original Galaxy introduction. Preview controls
+The main page still uses the original Galaxy introduction. V5 (1.18) preserves the interactive introduction made for the Ideaflow project page. Its local buttons open the games, while the website links to GitHub. Preview controls
 use simulated data and do not touch the hub's EEG streams. Game links open
 the current app.
 

@@ -23,7 +23,7 @@ def check_home(base):
         assert page.input_value('#strength') == '0'
         page.click('a[href="/homepages"]')
         assert page.locator('.compare a').count() >= 4
-        for v in ('v1', 'v2', 'v3', 'v4'):
+        for v in ('v1', 'v2', 'v3', 'v4', 'v5'):
             page.goto(base + '/homepages/' + v)
             assert page.locator('nav [aria-current]').inner_text() == v.upper()
             assert page.request.get(base + '/homepages/' + v + '/preview.png').ok
@@ -32,6 +32,14 @@ def check_home(base):
                 page.click('#duo button:first-child')
                 page.click('#duo button:last-child')
                 page.wait_for_function("document.querySelector('#duo output').textContent.includes('1 of 7')")
+            if v == 'v5':
+                first, second = page.locator('.mg-inputs button').all()
+                first.click()
+                assert page.eval_on_selector('#mg-time', 'el=>el.value') == 0
+                second.click()
+                page.wait_for_function("document.getElementById('mg-count').textContent.startsWith('1 /')")
+                page.click('#mg-reset')
+                assert page.inner_text('#mg-count').startswith('0 /')
             if v == 'v4':
                 page.locator('#minutes').press('End')
                 assert page.inner_text('#amount') == '120 min'

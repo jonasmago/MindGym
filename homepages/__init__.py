@@ -10,6 +10,7 @@ DESIGNS = {
     "v2": ("See your brainwaves", "Compare a simulated alpha signal with your resting level."),
     "v3": ("Two players, one sky", "Switch on two simulated signals to light the Big Dipper."),
     "v4": ("Grow a tree", "Preview how time in a chosen EEG range adds up across sessions."),
+    "v5": ("Can you light a star together?", "Try the two-player Big Dipper simulation on the Ideaflow project page."),
 }
 
 
@@ -31,12 +32,12 @@ async def gallery(request):
     html = (BASE / "v1/home.html").read_text(encoding="utf-8")
     if listing:
         title = "Homepage versions"
-        description = "Explore the original Mind Gym homepage and three interactive proposals."
+        description = "Explore the original Mind Gym homepage and four interactive proposals."
         cards = "".join(
             f'<a href="/homepages/{v}"><img loading="lazy" width="1200" height="630" '
             f'src="/homepages/{v}/preview.png" alt=""><span class="num">{v} · '
             f'{"Original" if v == "v1" else "Proposal"}</span><h3>{escape(name)} ↗</h3>'
-            f'<p>{escape(detail)}</p></a>' for v, (name, detail) in DESIGNS.items())
+            f'<p>{escape(detail)}</p></a>' for v, (name, detail) in sorted(DESIGNS.items()))
         html = html[:html.index('<main id="home">')] + f"""
         <main><div class="intro"><div class="eyebrow">Mind Gym / Design archive</div>
         <h1>Homepage <em>versions</em></h1>
@@ -57,7 +58,7 @@ async def gallery(request):
         html = html.replace('href="/#', 'href="#')
         switcher = '<a href="/homepages">All versions</a>' + "".join(
             f'<a href="/homepages/{v}"' + (' aria-current="page"' if v == version else '') +
-            f' title="{escape(name)}">{v.upper()}</a>' for v, (name, _) in DESIGNS.items())
+            f' title="{escape(name)}">{v.upper()}</a>' for v, (name, _) in sorted(DESIGNS.items()))
         before, _, after = html.partition('<nav aria-label="Main">')
         html = before + '<nav aria-label="Homepage versions">' + switcher + '</nav>' + after.partition('</nav>')[2]
     values = {"view": "home", "title": title + " — Mind Gym", "description": description,
