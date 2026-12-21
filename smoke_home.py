@@ -57,6 +57,8 @@ def check_home(base):
         page.click('#roadLink')
         assert page.title() == 'Roadmap — Mind Gym'
         assert page.locator('#roadmap').is_visible()
+        assert page.locator('#roadmap #eye-gazing').is_visible()
+        assert 'interbrain synchrony' in page.inner_text('#eye-gazing h3')
         assert page.locator('meta[property="og:title"]').get_attribute('content') == page.title()
         assert page.request.get(base + '/preview.png').headers['content-type'] == 'image/png'
         page.click('a[href*="game=hoop"]')
