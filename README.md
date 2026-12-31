@@ -91,11 +91,14 @@ and ignores the four auxiliary inputs.
 
 Top bar: the views. Hover a button for a description. Number keys switch view,
 **F** is full screen (controls hide until the cursor is near them), **M** toggles
-the metric bars.
+the metric bars. **Clean view** (or **H**) hides every button, label and panel so only
+the visual is left; **H** or **Esc** brings them back, and `?clean` in the address
+starts that way.
 
 | View | What it shows |
 |---|---|
 | Galaxy, Aurora, Kaleidoscope | Ambient visuals driven by the chosen marker |
+| Sound galaxy | The galaxy driven by the microphone, drawn brighter for a projector. No headset needed |
 | Tug of war | The side holding the higher marker pulls the orb. Has an orb-speed slider and a reset button |
 | Synchrony | Two headsets: phase locking between them |
 | Brain | 3D fibre-tract brain; bright bonds are synchrony between electrode pairs |
@@ -106,9 +109,17 @@ the metric bars.
 Bottom panel:
 
 - **Marker**: alpha, theta, beta, delta or gamma power, or complexity (LZC).
-- **Calibrate**: a 30-second resting baseline. Each headset is then scored
-  against its own baseline (resting level = 0.5), which is what makes different
-  devices and different people comparable. Do this before Tug of war.
+- **Calibration**: *Auto* (the default) scores each headset against its own
+  last 90 seconds, so its usual level sits at 0.5 with no button to press. It
+  starts after 8 seconds of clean signal and resets when a headset has been off
+  for 15 seconds, so the next wearer gets their own baseline. Because the
+  baseline follows the wearer, a state held for minutes drifts back to the
+  middle: Auto rewards change, not level. *Manual* brings back the Calibrate
+  button, which records a fixed 10-second baseline. Either way, each device is
+  normalised on its own, which is what makes different devices and people
+  comparable.
+- **Sound when idle**: while no headset has a clean signal, every view follows
+  the microphone instead, and switches back when someone puts a headset on.
 - **Simulate**: run without hardware.
 - **Metric bars**: every marker's current level, for understanding the visuals.
 
@@ -140,8 +151,10 @@ keyed by channel count.
 
 ## Limitations
 
-- Calibration is kept in memory: it is lost when the hub restarts or a headset
-  reconnects.
+- Manual calibration is kept in memory: it is lost when the hub restarts or a
+  headset reconnects.
+- "Worn" is judged only by signal quality. A headset lying on a table can pass
+  as worn if its electrodes happen to pick up quiet noise.
 - Synchrony between Bluetooth headsets is trustworthy for slow rhythms only;
   the unknown per-device delay shifts the phase angle but not the locking
   score.

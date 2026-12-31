@@ -14,6 +14,7 @@ import math
 import socket
 import time
 import webbrowser
+from collections import deque
 from pathlib import Path
 
 import numpy as np
@@ -40,6 +41,8 @@ HERE = Path(__file__).parent
 RAIL = 350000.0        # microvolts; beyond this the amplifier is saturated (electrode off)
 EEG_BAND = (1.0, 45.0) # everything is band-limited to this first: removes electrode drift and mains hum
 MIN_SD, MAX_SD = 0.5, 75.0  # microvolts in that band; outside this a channel is flat or too noisy
+AUTO_SECONDS = 90      # automatic calibration: each headset is scored against its own last 90 s
+AUTO_MIN_SECONDS = 8   # ...once it has this much clean signal; before that, fixed ranges
 CONN_SECONDS = 3       # window for electrode-to-electrode synchrony
 CONN_DEFAULT = ("alpha", "alpha", "plv")  # band for bonds, band for electrode strength, measure
 PAD_SECONDS = 2        # extra history filtered along with each window, so filter edges fall outside it
@@ -89,6 +92,11 @@ class Headset:
         self.buf = np.zeros((0, len(self.keep)))  # kept channels; the markers use only self.cols
         self.ts = np.zeros(0)
         self.fallback = False
+        self.was_ok = np.zeros(len(self.keep), bool)
+        self.held = 0      # updates in a row answered from the last good value
+        self.hist = deque(maxlen=AUTO_SECONDS * 10)  # recent markers, ten per second
+        self.auto = None   # rolling baseline from self.hist
+        self.gap = 0       # updates in a row without a clean signal
         self.good = 0  # how many of the chosen channels currently carry a usable signal
         self.last_seen = time.time()
         self.smooth = None
@@ -122,7 +130,11 @@ class Headset:
         railed = np.abs(w).max(axis=0) >= RAIL
         w = sosfiltfilt(self.sos, w - w.mean(axis=0), axis=0)[-n:]
         sd = w.std(axis=0)
-        ok = ~railed & (sd > MIN_SD) & (sd < MAX_SD)
+        # A channel already in use is given more room before it is dropped, so one
+        # sitting right at the limit does not flicker in and out.
+        limit = np.where(self.was_ok, MAX_SD * 1.6, MAX_SD)
+        ok = ~railed & (sd > MIN_SD) & (sd < limit)
+        self.was_ok = ok
         pick = np.zeros(len(ok), bool)
         pick[self.cols] = True
         self.good = int((ok & pick).sum())
@@ -219,15 +231,40 @@ class Headset:
                 "sd": np.round(sd, 1).tolist(), "railed": railed.tolist(),
                 "good": (~railed & (sd > MIN_SD) & (sd < MAX_SD)).tolist()}
 
-    def levels(self, raw):
+    def track(self, raw):
+        """Automatic calibration: remember the recent markers and keep a rolling
+        baseline from them. When the signal goes away for a few seconds (headset
+        taken off, or handed to someone else) the memory is wiped, so the next
+        wearer starts from their own baseline."""
+        if raw is None:
+            self.gap += 1
+            if self.gap > 150:  # about 15 s without a clean signal
+                self.hist.clear()
+                self.auto = None
+            return
+        self.gap = 0
+        if self.held:  # a held value is a repeat, not a new measurement
+            return
+        self.hist.append(raw)
+        if len(self.hist) >= AUTO_MIN_SECONDS * 10 and len(self.hist) % 10 == 0:
+            self.auto = {}
+            for k, (lo, hi) in RANGES.items():
+                vals = np.array([r[k] for r in self.hist])
+                self.auto[k] = (float(vals.mean()), max(float(vals.std()), (hi - lo) / 10))
+
+    def levels(self, raw, auto=False):
         """Raw marker values -> 0..1. Calibrated: the person's own baseline sits at
-        0.5 and +/-2.5 standard deviations span the full range. Otherwise fixed ranges."""
+        0.5 and +/-2.5 standard deviations span the full range. Otherwise fixed ranges.
+        With auto, the baseline is the rolling one from track()."""
         if not raw:
+            return {k: 0.5 for k in RANGES}
+        cal = self.auto if auto else self.cal
+        if auto and not cal:  # still learning this wearer's baseline: stay neutral
             return {k: 0.5 for k in RANGES}
         out = {}
         for k, (lo, hi) in RANGES.items():
-            if self.cal and k in self.cal:
-                m, sd = self.cal[k]
+            if cal and k in cal:
+                m, sd = cal[k]
                 lo, hi = m - 2.5 * sd, m + 2.5 * sd
             out[k] = level(raw[k], lo, hi)
         return out
@@ -243,8 +280,13 @@ class Headset:
     def markers(self):
         x = self.signal(WIN_SECONDS)
         if x is None:
+            # A short dropout: keep showing the last values for up to 3 s.
+            if self.smooth is not None and self.held < 30:
+                self.held += 1
+                return dict(self.smooth)
             self.smooth = None
             return None
+        self.held = 0
         f, p = welch(x, self.fs, nperseg=self.n(1))
         total = p[(f >= 1) & (f <= 45)].sum() or 1.0
         raw = {name: float(p[(f >= lo) & (f < hi)].sum() / total) for name, (lo, hi) in BANDS.items()}
@@ -313,6 +355,7 @@ class Hub:
         self.fake_owned = False
         self.raw_pages = {}    # pages showing the Raw signal screen: page -> (headset name or None, filtered)
         self.sim_pages = set() # open pages that have Simulate switched on
+        self.auto_cal = True   # score each headset against its own rolling baseline, no button needed
         self.stale = {}        # streams that are advertised but did not answer: key -> (name, retry time)
         self.look_now = None   # set to make discovery look for new streams straight away
 
@@ -395,14 +438,15 @@ class Hub:
             raw = h.markers()
             if raw and self.calib:
                 self.calib["samples"].setdefault(h.key, []).append(raw)
+            h.track(raw)
             players.append({
                 "name": h.name,
                 "ready": raw is not None,
-                "calibrated": h.cal is not None,
+                "calibrated": (h.auto if self.auto_cal else h.cal) is not None,
                 "good": h.good, "channels": len(h.cols), "fs": h.fs, "fallback": h.fallback,
                 "check": h.check(),
                 "raw": raw or {},
-                "levels": h.levels(raw),
+                "levels": h.levels(raw, self.auto_cal),
             })
         pairs = synchrony(ordered)
         if self.calib:
@@ -424,7 +468,7 @@ class Hub:
                     c["headset"] = mapped[0].name
                 self.conn[opts] = c
         out = {"players": players, "pairs": pairs, "sync_level": sync_level, "sim": None, "calibration": cal_state,
-               "stale": sorted(name for name, _ in self.stale.values())}
+               "stale": sorted(name for name, _ in self.stale.values()), "auto_cal": self.auto_cal}
         if self.sim:
             out["sim"] = {"alpha": [float(a) for a in self.sim.alpha], "coupling": float(self.sim.coupling),
                           "auto": self.sim.auto}
@@ -492,6 +536,8 @@ class Hub:
                               "headset": first[0].name if first else None, "result": d.get("result")}
                     path.write_text(json.dumps(record, indent=2))
                     print(f"saved {path.name}")
+                elif d.get("type") == "auto_cal":
+                    self.auto_cal = bool(d.get("on"))
                 elif d.get("type") == "calibrate_reset":
                     self.reset_calibration()
                 elif d.get("type") == "sim" and self.sim:

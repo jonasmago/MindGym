@@ -9,6 +9,12 @@
   canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
   .ui{transition:opacity .4s}
   .ui.away{opacity:0;pointer-events:none}
+  /* Clean view: only the visual. One faint button appears while the mouse moves. */
+  body.clean .ui,body.clean #bars,body.clean .hud,body.clean #lab{display:none!important}
+  #unclean{position:fixed;top:12px;right:16px;display:none;opacity:0;transition:opacity .4s;z-index:7}
+  body.clean #unclean{display:block}
+  body.clean.moving #unclean{opacity:.75}
+  body.clean:not(.moving){cursor:none}
   body.idle{cursor:none}
   #top{position:fixed;top:12px;left:16px;right:16px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   #top b{margin-right:8px;letter-spacing:.04em}
@@ -54,6 +60,7 @@
 <canvas id="c"></canvas>
 <canvas id="o" style="display:none"></canvas>
 <div class="hud" id="hl"></div><div class="hud" id="hr"></div><div class="hud" id="hc"></div><div class="hud" id="hb"></div>
+<button id="unclean">Show controls</button>
 <div id="top" class="ui"><b>MIND GYM</b></div>
 <div id="hint" class="ui"></div>
 <div id="panel" class="ui">
@@ -83,6 +90,7 @@
       <option value="lag">Lagged locking only</option>
     </select>
   </label>
+  <button id="calMode">Calibration: Auto ▾</button>
   <button id="calBtn">Calibrate</button>
   <button id="calReset" hidden>Clear calibration</button>
   <button id="testBtn" hidden>Run 45 s test</button>
@@ -90,6 +98,7 @@
   <button id="tugReset" hidden>Reset game</button>
   <button id="rawFilter" hidden>Filter: On</button>
   <button id="rawHead" hidden>Headset ▾</button>
+  <button id="idleSound">Sound when idle</button>
   <button id="simBtn">Simulate: Off ▾</button>
   <input type="checkbox" id="barsOn" hidden>
   <button id="barsBtn">Metric bars</button>
@@ -112,7 +121,7 @@ const S = { a: .5, b: .5, sync: .5 }, T = { a: .5, b: .5, sync: .5 };
 const $ = id => document.getElementById(id);
 const statusEl = $('status'), markerEl = $('marker'), simctl = $('simctl'), readEl = $('read');
 const calEl = $('cal'), calMsg = $('calMsg'), calBar = $('calBar'), calBtn = $('calBtn'), calReset = $('calReset');
-const CAL_SECONDS = 30;
+const CAL_SECONDS = 10;
 let live = false, sock = null, simSliders = [], couplingEl = null, autoEl = null;
 const send = o => { if (sock && sock.readyState === 1) sock.send(JSON.stringify(o)); };
 const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : .5;
@@ -222,8 +231,14 @@ function onData(d) {
   if (dead.length) statusEl.textContent += ` · no signal: ${dead.map(shortName).join(', ')}`;
   if (d.stale && d.stale.length) statusEl.textContent += ` · not answering: ${d.stale.map(shortName).join(', ')}`;
   statusEl.title = statusEl.textContent;
+  autoCal = !!d.auto_cal;
+  $('calMode').textContent = `Calibration: ${autoCal ? 'Auto' : 'Manual'} ▾`;
   calBtn.textContent = nCal ? 'Recalibrate' : 'Calibrate';
-  calReset.hidden = !nCal;
+  calBtn.hidden = autoCal; calReset.hidden = autoCal || !nCal;
+  // "worn" = at least one headset has a clean signal; used for the switch to sound
+  if (ps.some(p => p.ready)) lastWorn = performance.now();
+  if (soundIdle()) statusEl.textContent = (ps.length ? 'No headset worn' : 'No headset') + ' · reacting to sound';
+  statusEl.title = statusEl.textContent;
   if (d.sim) {
     if (simSliders.length !== d.sim.alpha.length) buildSim(d.sim);
     if (d.sim.auto) { simSliders.forEach((s, i) => s.value = d.sim.alpha[i]); couplingEl.value = d.sim.coupling; }
@@ -254,7 +269,71 @@ addEventListener('pointermove', e => {
   pointer = [e.clientX / innerWidth, 1 - e.clientY / innerHeight];
   if (simMode === 'cursor' && performance.now() - lastDrive > 120) { lastDrive = performance.now(); sendSimulate(); }
 });
+// ---- Sound when idle: if nobody is wearing a headset, every view follows the microphone ----
+let autoCal = true, lastWorn = -1e9, idleOn = false;
+try { idleOn = localStorage.getItem('idleSound') === '1'; } catch (e) {}
+// idle after 4 s without a clean signal from any headset; a clean signal ends it at once
+const soundIdle = () => idleOn && simMode === 'off' && performance.now() - lastWorn > 4000;
+function syncMic() { (idleOn || (modes.length && modes[mode].mic)) ? startMic() : stopMic(); }
+function setIdleSound(on) {
+  idleOn = on; $('idleSound').classList.toggle('on', on);
+  try { localStorage.setItem('idleSound', on ? '1' : '0'); } catch (e) {}
+  syncMic();
+}
+// browsers may hold audio back until the page is clicked once
+addEventListener('pointerdown', () => { if (mic.ctx && mic.ctx.state === 'suspended') mic.ctx.resume(); });
+
+// ---- Microphone: drives the Sound galaxy in place of a headset ----
+const mic = { on: false, ctx: null, stream: null, an: null, time: null, freq: null, floor: -60, peak: -30, env: 0, pitch: .5, burst: 0, last: 0, error: '' };
+async function startMic(testStream) {
+  if (mic.on) return;
+  mic.on = true; mic.error = 'Waiting for microphone permission';
+  try {
+    // plain signal: the browser's own noise suppression and levelling would flatten quiet sounds
+    mic.stream = testStream || await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    if (!mic.on) { mic.stream.getTracks().forEach(t => t.stop()); return; }
+    mic.ctx = new AudioContext();
+    mic.an = mic.ctx.createAnalyser(); mic.an.fftSize = 2048; mic.an.smoothingTimeConstant = .5;
+    mic.ctx.createMediaStreamSource(mic.stream).connect(mic.an);
+    mic.time = new Float32Array(mic.an.fftSize); mic.freq = new Uint8Array(mic.an.frequencyBinCount);
+    mic.error = '';
+  } catch (e) {
+    mic.error = e && e.name === 'NotAllowedError' ? 'Microphone access was blocked. Allow it in the address bar, then reopen this view.' : 'No microphone available';
+  }
+}
+function stopMic() {
+  mic.on = false; mic.error = '';
+  if (mic.stream) mic.stream.getTracks().forEach(t => t.stop());
+  if (mic.ctx) mic.ctx.close();
+  mic.stream = mic.ctx = mic.an = null;
+}
+function readMic() {
+  if (!mic.an) return;
+  mic.an.getFloatTimeDomainData(mic.time);
+  let sum = 0; for (const x of mic.time) sum += x * x;
+  const db = 20 * Math.log10(Math.sqrt(sum / mic.time.length) + 1e-7);
+  // The quiet level and the loud level are learned as we go, so it adapts to the room and the microphone.
+  mic.floor += (db < mic.floor ? .05 : .0005) * (db - mic.floor);
+  mic.peak = Math.max(db, mic.peak - .02);
+  const span = Math.max(mic.peak - mic.floor, 18);
+  const lvl = Math.min(1, Math.max(0, (db - mic.floor - 3) / (span - 3)));
+  mic.env += (lvl > mic.env ? .35 : .03) * (lvl - mic.env);           // rises fast, fades slowly
+  mic.burst = Math.max(mic.burst * .92, Math.min(1, (lvl - mic.last) * 6)); mic.last = lvl;
+  if (lvl > .12) {  // pitch: where the sound's energy sits, from about 150 Hz (0) to 3000 Hz (1)
+    mic.an.getByteFrequencyData(mic.freq);
+    const hz = mic.ctx.sampleRate / mic.an.fftSize; let num = 0, den = 0;
+    for (let i = Math.ceil(80 / hz); i < 4000 / hz; i++) { num += i * hz * mic.freq[i]; den += mic.freq[i]; }
+    if (den > 0) mic.pitch += .1 * (Math.min(1, Math.max(0, Math.log(num / den / 150) / Math.log(20))) - mic.pitch);
+  }
+}
 function updateSignal(t) {
+  if (modes.length && (modes[mode].mic || soundIdle())) {
+    readMic();
+    T.a = mic.env; T.b = mic.pitch; T.sync = mic.burst;
+    for (const k in S) S[k] += (T[k] - S[k]) * .12;
+    hud.b.textContent = mic.error || (mic.ctx && mic.ctx.state === 'suspended' ? 'Click anywhere to start listening' : '');
+    return;
+  }
   if (simMode === 'cursor') {
     T.a = pointer[0]; T.b = pointer[1]; T.sync = (pointer[0] + pointer[1]) / 2;
   } else if (simMode === 'random' || !live) {  // also when there is no hub, so the page still shows something
@@ -372,7 +451,7 @@ const N_STARS = 150000;
 const VS_STARS = `#version 300 es
 precision highp float;
 layout(location=0) in vec4 s;
-uniform vec2 R;uniform float T,A,B,S,PA;
+uniform vec2 R;uniform float T,A,B,S,PA,GAIN;
 out vec3 vc;out float va;
 void main(){
   float calm=smoothstep(0.,1.,clamp(A*1.3-.15+(s.w-.5)*.35,0.,1.));
@@ -388,11 +467,11 @@ void main(){
   float z=p.z+4.6;
   vec2 xy=p.xy*2.1/z;xy.x*=R.y/R.x;
   gl_Position=vec4(xy,0.,1.);
-  gl_PointSize=max(1.5,R.y/150./z*(1.+2.*s.w*s.w));
+  gl_PointSize=max(1.5,R.y/150./z*(1.+2.*s.w*s.w))*(.75+.25*GAIN);
   vec3 cool=.5+.5*cos(6.2832*(vec3(.42,.18,.0)+rad*.12+B*.25));
   vec3 warm=.5+.5*cos(6.2832*(vec3(.0,.2,.4)+s.x*.1));
   vc=mix(warm,cool,calm);
-  va=.42+.5*S*step(.97,s.z);
+  va=(.42+.5*S*step(.97,s.z))*GAIN;
 }`;
 const FS_STARS = `#version 300 es
 precision highp float;in vec3 vc;in float va;out vec4 o;
@@ -463,6 +542,8 @@ function setup() {
   modes = [
     { name: 'Galaxy', stars: true, prog: program(VS_STARS, FS_STARS),
       hint: 'Team A high: 150,000 stars gather into a slow spiral galaxy. Low: they scatter into a warm swarm. Team B shifts the colour.' },
+    { name: 'Sound galaxy', stars: true, prog: program(VS_STARS, FS_STARS), mic: true, gain: 2.2,
+      hint: 'The same galaxy, driven by the microphone and drawn brighter for a projector. Silence lets the stars scatter; a voice, humming or music gathers them into the spiral. Pitch shifts the colour, and sudden sounds make it sparkle. No headset needed.' },
     { name: 'Aurora', ...full(FS_AURORA),
       hint: 'Team A high: slow, cool, silky. Low: fast, warm, turbulent. Team B sets the brightness; synchrony adds gold.' },
     { name: 'Tug of war', ...full(FS_TUG), step: stepTug, tug: true,
@@ -488,6 +569,7 @@ function draw(m, t) {
   const u = n => p.loc[n] !== undefined ? p.loc[n] : (p.loc[n] = gl.getUniformLocation(p, n));
   gl.uniform2f(u('R'), W, H);
   gl.uniform1f(u('T'), t % 3600);
+  gl.uniform1f(u('GAIN'), m.gain || 1);
   gl.uniform1f(u('A'), S.a); gl.uniform1f(u('B'), m.tug && single ? .5 : S.b); gl.uniform1f(u('S'), S.sync);
   for (const k in U) gl.uniform1f(u(k), U[k]);
   if (m.stars) {
@@ -807,7 +889,7 @@ function project(p) {
   const x = cy * x0 - sy * y0, y1 = sy * x0 + cy * y0, y = cp * y1 - sp * z0, z = sp * y1 + cp * z0, zc = y + 3.6;
   return [(x * 2.65 / zc * (H / W) + 1) / 2 * innerWidth, (1 - z * 2.65 / zc) / 2 * innerHeight, y];
 }
-const lab = document.createElement('canvas'); lab.style.cssText = 'pointer-events:none;display:none'; c.after(lab);
+const lab = document.createElement('canvas'); lab.id = 'lab'; lab.style.cssText = 'pointer-events:none;display:none'; c.after(lab);
 const lg = lab.getContext('2d');
 function drawLabels() {
   const d = Math.min(devicePixelRatio || 1, 2), w = innerWidth, h = innerHeight;
@@ -1147,13 +1229,14 @@ function drawRaw() {
 const topBar = $('top'), hint = $('hint');
 function hintFor(mm) {
   return !single || mm.overlay ? mm.hint
-    : mm.solo || (mm.brain ? mm.hint : 'Single player. ' + mm.hint.replace(/Team A/g, 'Your marker').replace(/Team B/g, 'Your second marker').replace(/synchrony/g, 'a high marker'));
+    : mm.solo || (mm.brain || mm.mic ? mm.hint : 'Single player. ' + mm.hint.replace(/Team A/g, 'Your marker').replace(/Team B/g, 'Your second marker').replace(/synchrony/g, 'a high marker'));
 }
 function setMode(i) {
   mode = i;
   for (const k in hud) hud[k].textContent = '';
   modes.forEach((m, j) => { m.btn.classList.toggle('on', j === mode); m.btn.hidden = single && !!m.pair; });
   oc.style.display = modes[mode].overlay ? 'block' : 'none';
+  syncMic();
   $('testBtn').hidden = !modes[mode].test;
   updateControls();
 }
@@ -1198,6 +1281,12 @@ $('simBtn').onclick = () => openMenu($('simBtn'), [
 $('rawFilter').onclick = () => { rawState.filtered = !rawState.filtered; $('rawFilter').textContent = 'Filter: ' + (rawState.filtered ? 'On' : 'Off'); $('rawFilter').classList.toggle('on', !rawState.filtered); sendRaw(); };
 $('rawHead').onclick = () => openMenu($('rawHead'), rawState.names.map(nm => ({ label: nm, on: nm === (rawState.view && rawState.view.headset), pick: () => { rawState.headset = nm; sendRaw(); } })));
 $('tugReset').onclick = () => { U.PX = 0; bv = 0; flash = 0; score[0] = score[1] = 0; };
+$('idleSound').onclick = () => setIdleSound(!idleOn);
+$('idleSound').classList.toggle('on', idleOn);
+$('calMode').onclick = () => openMenu($('calMode'), [
+  { label: 'Auto: each headset against its own last 90 seconds', on: autoCal, pick: () => send({ type: 'auto_cal', on: true }) },
+  { label: 'Manual: press Calibrate for a fixed baseline', on: !autoCal, pick: () => send({ type: 'auto_cal', on: false }) },
+]);
 $('barsBtn').onclick = () => { barsOn.checked = !barsOn.checked; toggleBars(); };
 
 // In full screen the top bar and bottom panel show only while the cursor is near them.
@@ -1214,9 +1303,24 @@ function place(e) {
 }
 addEventListener('mousemove', place);
 addEventListener('fullscreenchange', () => { lastY = innerHeight / 2; place(); });
+// Clean view: nothing on screen but the visual.
+let movingTimer;
+function setClean(on) {
+  document.body.classList.toggle('clean', on);
+  hint.classList.remove('show'); closeMenu();
+}
+$('unclean').onclick = () => setClean(false);
+addEventListener('mousemove', () => {
+  if (!document.body.classList.contains('clean')) return;
+  document.body.classList.add('moving');
+  clearTimeout(movingTimer);
+  movingTimer = setTimeout(() => document.body.classList.remove('moving'), 2000);
+});
 addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
   if (e.key === 'f') fullscreen();
+  if (e.key === 'h') setClean(!document.body.classList.contains('clean'));
+  if (e.key === 'Escape') setClean(false);
   if (e.key === 'm') { barsOn.checked = !barsOn.checked; toggleBars(); }
   const n = +e.key;
   if (n >= 1 && n <= modes.length) setMode(n - 1);
@@ -1246,6 +1350,10 @@ if (!gl) {
     topBar.appendChild(b); m.btn = b;
   });
   const gap = document.createElement('span'); gap.className = 'gap'; topBar.appendChild(gap);
+  const cl = document.createElement('button'); cl.textContent = 'Clean view'; cl.onclick = () => setClean(true);
+  cl.onmouseenter = () => { hint.textContent = 'Hides every button, label and panel so only the visual is left. Press H or Esc, or move the mouse and click Show controls, to bring them back.'; hint.classList.add('show'); };
+  cl.onmouseleave = () => hint.classList.remove('show');
+  topBar.appendChild(cl);
   const fs = document.createElement('button'); fs.textContent = 'Full screen'; fs.onclick = fullscreen;
   topBar.appendChild(fs);
   addEventListener('resize', resize);
@@ -1256,6 +1364,7 @@ if (!gl) {
   // Demo links: ?simulate=random (or cursor) starts without hardware, ?bars shows the metric bars.
   const query = new URLSearchParams(location.search);
   if (['random', 'cursor'].includes(query.get('simulate'))) setSimMode(query.get('simulate'));
+  if (query.has('clean')) setClean(true);
   if (query.has('bars')) { barsOn.checked = true; toggleBars(); }
   requestAnimationFrame(frame);
 }
